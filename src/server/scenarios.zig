@@ -647,6 +647,17 @@ test "scenario item drop commits with EntitySpawnResponse" {
     const iv_type = try rr.readI32();
     try std.testing.expect(iv_type != 0);
 
+    // An unowned stack must not materialize: empty the player's inventory,
+    // then drop a type it no longer holds. The scan finds no stack to remove,
+    // so the handler answers nothing (the item_drop_entity live case fails
+    // this way when the harness asks for items the server player lacks).
+    if (g.sim.playerByPeer(ca.slot)) |dps| {
+        for (&g.sim.inventory[dps].slots) |*sl| sl.* = .{};
+    }
+    cap_a.clear();
+    try g.injectFramed(ca, try packages.framed(&fb, "NetPackageItemDrop", dw.written()));
+    try std.testing.expectEqual(@as(?[]const u8, null), cap_a.findPkgId(resp_id));
+
     std.debug.print("PASS item-drop-commit: EntitySpawnResponse success, item type={d}\n", .{iv_type});
 }
 
