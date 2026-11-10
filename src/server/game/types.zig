@@ -111,8 +111,11 @@ pub const default_save_interval_ticks: u64 = 100;
 /// burst leaves hundreds dirty; writing them all at once stalls every peer for
 /// seconds (APM `save_io` max 3.9 s), so the tick saves in slices and comes
 /// back on the next tick while any remain. Shutdown and admin saves are
-/// unbounded.
-pub const save_chunks_per_tick: usize = 32;
+/// unbounded. Measured with four loadgen clients (ReleaseFast, 2400 ticks):
+/// `save_io` max 333 ms at 32 per tick and 71 ms at 16, with identical p99 and
+/// tick mean inside run-to-run noise; a 376-chunk burst drains in about 12 s
+/// at the 10-tick continuation cadence.
+pub const save_chunks_per_tick: usize = 16;
 /// Ticks between chunk-drain continuations. The drain pass scans the chunk map
 /// to find the dirty set, so a continuation that ran every tick would pay that
 /// scan per tick while a burst drains; every few ticks still clears a few

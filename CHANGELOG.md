@@ -17,6 +17,12 @@ and compatibility rules in [docs/RELEASES.md](docs/RELEASES.md).
 ### Changed
 
 - Development builds identify as `0.14.0-dev.1`, keeping the immutable `v0.13.0` release identity exclusive to its tagged commit.
+- **Chunk saves write fewer chunks per tick.** The periodic save encodes and
+  writes at most 16 dirty chunks per tick instead of 32. With four loadgen
+  clients the worst `save_io` tick falls from 333 ms to 71 ms while the mean and
+  p99 stay inside run-to-run noise; a large backlog drains correspondingly
+  slower, about 12 s for 376 chunks at the 10-tick continuation cadence. The
+  periodic store slice still writes up to 3 store files per tick.
 
 ## [0.13.0] - 2026-11-02
 
