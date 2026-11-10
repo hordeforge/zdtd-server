@@ -30,7 +30,7 @@ Keep quality gates intact: fix failing code, not assertions, thresholds, allowli
 4. **Ground truth is RE.** Wire/sim derive from decompiled `Assembly-CSharp.dll` (IL) and real prefabs/saves, cited (`../7dtd-engine-research/docs`, loadgen goldens). Fix code to RE, not the reverse; update RE only with evidence. **RE tooling/artifacts** (IL dumps, DLL-surface parity, format probes) live in `../7dtd-engine-research`, not zdtd.
 5. **Not a mod host.** Research clone, not Unity host. No IModApi, Harmony, or `Mods/` code loading. Pure XML/assetbundle modlets (`Mods/<name>/Config` XPath patches, `Bundles/`, `Localization.csv`) are stock **data** and load as such ([PRD 0003](docs/prd/0003-modlets.md)): patched catalogs + join-phase config sync; DLLs are never hosted. Connect mod is test harness only; client tooling is join/automation only. **Hardcoding (ADR 0010):** stock content → game data (XML/AssignIds); server policy → config (`serverconfig`/`zdtd.toml`); sim/wire → Zig systems with data params + sandboxed Wasm plugins (ADR 0020).
 6. **Correctness/security > minimalism > style.** Server authoritative, validates at trust boundaries; illegal states unrepresentable; YAGNI + **Zig Zen** (intent, edge cases, one obvious way, memory is a resource). Prefer idiomatic Zig **stdlib abstractions** (`std.Io`, …) over shelling/OS syscall glue (rule 26).
-7. **Hold the 20 TPS budget.** 50 ms tick is the constraint. Validate via loadgen + stock client (EAC off) + zdtd apm dumps, not unit tests alone.
+7. **Hold the 20 TPS budget.** 50 ms tick is the constraint.
 8. **Wire is contract; internals are not.** Client sees only binary wire. Never copy Mono per-entity heaps, Unity field order, or GC layouts into sim - prefer idiomatic measurable Zig (SoA, pools, serialize-once) judged by `apm` dumps, not RE visual similarity.
 
 ## Owns / does not own
@@ -120,6 +120,9 @@ Run from the sibling `7dtd-loadgen` checkout, targeting LiteNet UDP at the
 server's `--port` plus 2, not the TCP info port. For zdtd `--port 27002`:
 
 ```bash
+# Build it against a game install first (`make build GAME_DIR=...`): the NuGet
+# fallback cannot join.
+make build GAME_DIR=/path/to/dedicated
 ./src/LoadGen/bin/Release/net8.0/7dtd-loadgen \
   --join --host 127.0.0.1 --port 27004 --count 2 --actions 20
 # LiteNet is ServerPort+2 (zdtd --port 27002 → loadgen --port 27004)
