@@ -1,7 +1,7 @@
 /*
  * zdtd.h - C ABI for the embeddable zdtd simulation library (libzdtd).
  *
- * ABI version: 5 (ZDTD_ABI_VERSION). The value returned by
+ * ABI version: 6 (ZDTD_ABI_VERSION). The value returned by
  * zdtd_abi_version() must equal this macro; a mismatch means the header and
  * the archive were built from different sources and the caller must stop.
  *
@@ -54,7 +54,7 @@
 extern "C" {
 #endif
 
-#define ZDTD_ABI_VERSION 5u
+#define ZDTD_ABI_VERSION 6u
 
 #define ZDTD_OK 0
 #define ZDTD_ERR_INVALID_ARGUMENT 1
@@ -165,6 +165,17 @@ typedef struct zdtd_spawn_point {
  */
 size_t zdtd_spawn_points_build(const zdtd_spawn_point *points, size_t count, uint8_t *out,
                                size_t out_capacity);
+
+/*
+ * Build a `NetPackageChunkClusterInfo` body: the cluster's name, its chunk bounds, the
+ * infinite flag and its position. A true `b_infinite` is an infinite world, whose bounds are
+ * the cache defaults; false is a fixed-size world, whose bounds are the provider's. Returns
+ * the bytes written, or 0 with the error text set when `out` is too small or `name` is NULL.
+ */
+size_t zdtd_chunk_cluster_build(const uint8_t *name, size_t name_length, int32_t min_x,
+                                int32_t min_y, int32_t max_x, int32_t max_y, uint8_t b_infinite,
+                                float pos_x, float pos_y, float pos_z, uint8_t *out,
+                                size_t out_capacity);
 
 #ifdef __cplusplus
 }
