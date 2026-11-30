@@ -17,16 +17,21 @@
 
 const std = @import("std");
 const ecs = @import("ecs/root.zig");
+const frame = @import("wire/frame.zig");
+const stock_frame = @import("wire/stock_frame.zig");
+const stock_ids = @import("wire/stock_ids.zig");
 
 /// Version of the exported surface. Bump whenever a signature, a status value
 /// or the ownership contract changes; include/zdtd.h states the same number.
-pub const abi_version: u32 = 1; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
+pub const abi_version: u32 = 2; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
 
 /// Status values returned by `zdtd_tick`. Must match the ZDTD_* constants in
 /// include/zdtd.h.
 pub const Status = enum(i32) {
     ok = 0,
     invalid_argument = 1,
+    unknown_package = 2,
+    buffer_too_small = 3,
 };
 
 /// Opaque world handle. C only sees the forward declaration in include/zdtd.h.
@@ -138,9 +143,176 @@ pub export fn zdtd_last_error(buffer: ?[*]u8, length: usize) callconv(.c) usize 
     return msg.len;
 }
 
-test "abi version is the value the header promises" {
-    try std.testing.expectEqual(@as(u32, 1), zdtd_abi_version());
+/// The id the server advertises for a package name. Ids are the indices of the
+/// advertised mapping table, so id 0 is a real package. Returns 1 and writes the
+/// id when the name is known, 0 with the error text set otherwise.
+pub export fn zdtd_package_id(name: ?[*]const u8, name_length: usize, id_out: ?*u16) callconv(.c) i32 {
+    const out = id_out orelse {
+        LastError.set("zdtd_package_id: id_out is NULL", .{});
+        return 0;
+    };
+    const bytes = name orelse {
+        LastError.set("zdtd_package_id: name is NULL", .{});
+        return 0;
+    };
+    const id = stock_ids.idOf(bytes[0..name_length]) orelse {
+        LastError.set("zdtd_package_id: no package is named '{s}'", .{bytes[0..name_length]});
+        return 0;
+    };
+    out.* = id;
+    LastError.clear();
+    return 1;
 }
+
+/// Frame one package into stock's channel envelope. Returns the bytes written,
+/// or 0 with the error text set: an unknown name, or an output buffer too small
+/// for the envelope. The channel is the package's own `get_Channel` override, so
+/// a chunk rides channel 1 and control traffic channel 0.
+pub export fn zdtd_frame_encode(
+    name: ?[*]const u8,
+    name_length: usize,
+    body: ?[*]const u8,
+    body_length: usize,
+    out: ?[*]u8,
+    out_capacity: usize,
+) callconv(.c) usize {
+    const target = out orelse {
+        LastError.set("zdtd_frame_encode: out is NULL", .{});
+        return 0;
+    };
+    const name_bytes = name orelse {
+        LastError.set("zdtd_frame_encode: name is NULL", .{});
+        return 0;
+    };
+    const body_bytes: []const u8 = if (body) |b| b[0..body_length] else &[_]u8{};
+    const framed = stock_frame.framed(target[0..out_capacity], name_bytes[0..name_length], body_bytes) catch |err| {
+        switch (err) {
+            error.UnknownPackage => LastError.set(
+                "zdtd_frame_encode: no package is named '{s}'",
+                .{name_bytes[0..name_length]},
+            ),
+            error.Overflow => LastError.set(
+                "zdtd_frame_encode: an envelope for {d} body byte(s) does not fit {d}",
+                .{ body_length, out_capacity },
+            ),
+        }
+        return 0;
+    };
+    LastError.clear();
+    return framed.len;
+}
+
+/// Decode the first package of one channel envelope: its name into `name_out`
+/// (NUL terminated when it fits) and its body into `body_out`. Returns the body
+/// length, or 0 with the error text set when the envelope carries no package, is
+/// encrypted, does not parse, or the buffers are too small.
+pub export fn zdtd_frame_decode(
+    data: ?[*]const u8,
+    length: usize,
+    name_out: ?[*]u8,
+    name_capacity: usize,
+    name_length_out: ?*usize,
+    body_out: ?[*]u8,
+    body_capacity: usize,
+) callconv(.c) usize {
+    const bytes_in = data orelse {
+        LastError.set("zdtd_frame_decode: data is NULL", .{});
+        return 0;
+    };
+    const name_target = name_out orelse {
+        LastError.set("zdtd_frame_decode: name_out is NULL", .{});
+        return 0;
+    };
+    const body_target = body_out orelse {
+        LastError.set("zdtd_frame_decode: body_out is NULL", .{});
+        return 0;
+    };
+    var state: frame.ParseState = .{};
+    var packages: [1]frame.Package = undefined;
+    const count = frame.parseChannelPayload(&state, bytes_in[0..length], &packages);
+    if (count == 0) {
+        LastError.set("zdtd_frame_decode: the envelope carries no package this build reads", .{});
+        return 0;
+    }
+    const pkg = packages[0];
+    if (pkg.id >= stock_ids.default_mappings.len) {
+        LastError.set("zdtd_frame_decode: package id {d} is outside the advertised table", .{pkg.id});
+        return 0;
+    }
+    const pkg_name = stock_ids.default_mappings[pkg.id];
+    if (pkg_name.len + 1 > name_capacity or pkg.body.len > body_capacity) {
+        LastError.set(
+            "zdtd_frame_decode: '{s}' needs {d} name and {d} body byte(s), the buffers hold {d} and {d}",
+            .{ pkg_name, pkg_name.len + 1, pkg.body.len, name_capacity, body_capacity },
+        );
+        return 0;
+    }
+    @memcpy(name_target[0..pkg_name.len], pkg_name);
+    name_target[pkg_name.len] = 0;
+    if (name_length_out) |n| n.* = pkg_name.len;
+    @memcpy(body_target[0..pkg.body.len], pkg.body);
+    LastError.clear();
+    return pkg.body.len;
+}
+
+test "abi version is the value the header promises" {
+    try std.testing.expectEqual(@as(u32, 2), zdtd_abi_version());
+}
+
+test "a package name maps to the id the table advertises" {
+    var id: u16 = 0;
+    const login = "NetPackagePlayerLogin";
+    try std.testing.expectEqual(@as(i32, 1), zdtd_package_id(login.ptr, login.len, &id));
+    try std.testing.expectEqual(stock_ids.idOf(login).?, id);
+    const nope = "NetPackageNope";
+    try std.testing.expectEqual(@as(i32, 0), zdtd_package_id(nope.ptr, nope.len, &id));
+    try std.testing.expectEqual(@as(i32, 0), zdtd_package_id(nope.ptr, nope.len, null));
+}
+
+test "a framed package decodes back with its name, body and channel" {
+    var buf: [256]u8 = undefined;
+    const body = "login-body";
+    const login = "NetPackagePlayerLogin";
+    const n = zdtd_frame_encode(login.ptr, login.len, body.ptr, body.len, &buf, buf.len);
+    try std.testing.expect(n > body.len);
+    // Channel 0 for a control package; the chunk carriers are the override set.
+    try std.testing.expectEqual(@as(u8, 0), buf[0]);
+    var name: [128]u8 = undefined;
+    var name_len: usize = 0;
+    var out: [64]u8 = undefined;
+    const body_len = zdtd_frame_decode(&buf, n, &name, name.len, &name_len, &out, out.len);
+    try std.testing.expectEqual(body.len, body_len);
+    try std.testing.expectEqualStrings(login, name[0..name_len]);
+    try std.testing.expectEqualStrings(body, out[0..body_len]);
+
+    const chunk_name = "NetPackageChunk";
+    const chunk = zdtd_frame_encode(chunk_name.ptr, chunk_name.len, body.ptr, body.len, &buf, buf.len);
+    try std.testing.expect(chunk > 0);
+    try std.testing.expectEqual(@as(u8, 1), buf[0]);
+}
+
+test "the frame calls refuse what they cannot do, by name" {
+    var buf: [8]u8 = undefined;
+    const nope = "NetPackageNope";
+    const login = "NetPackagePlayerLogin";
+    try std.testing.expectEqual(@as(usize, 0), zdtd_frame_encode(nope.ptr, nope.len, null, 0, &buf, buf.len));
+    var msg: [256]u8 = undefined;
+    var n = zdtd_last_error(&msg, msg.len);
+    try std.testing.expect(std.mem.indexOf(u8, msg[0..n], "no package is named") != null);
+
+    var ok: [256]u8 = undefined;
+    try std.testing.expectEqual(@as(usize, 0), zdtd_frame_encode(login.ptr, login.len, null, 0, &ok, 4));
+    n = zdtd_last_error(&msg, msg.len);
+    try std.testing.expect(std.mem.indexOf(u8, msg[0..n], "does not fit") != null);
+
+    const garbage = [_]u8{ 9, 0, 0, 0, 0, 0, 0, 1 };
+    var name: [64]u8 = undefined;
+    var body: [64]u8 = undefined;
+    try std.testing.expectEqual(@as(usize, 0), zdtd_frame_decode(&garbage, garbage.len, &name, name.len, null, &body, body.len));
+    n = zdtd_last_error(&msg, msg.len);
+    try std.testing.expect(n > 0);
+}
+
 
 test "create, tick, destroy" {
     const world = zdtd_create() orelse return error.OutOfMemory;
