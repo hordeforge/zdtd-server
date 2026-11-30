@@ -159,6 +159,11 @@ const Assembly = struct {
     parts: [max_frag_parts][packet.max_fragment_user]u8 = undefined,
 };
 
+/// Where a datagram goes when the peer has no socket: an embedding owns the transport and hands
+/// the engine bytes instead of a `udp.Socket`, so every send site reaches `sendRaw` and the sink
+/// receives exactly what the socket would have sent.
+pub const PeerSink = *const fn (ctx: ?*anyopaque, raw: []const u8) void;
+
 pub const Peer = struct {
     addr: udp.IpAddress = .{ .ip4 = .loopback(0) },
     /// Cached hashIp(addr); key for per-datagram peer lookup.
@@ -246,6 +251,9 @@ pub const Peer = struct {
     extra_n: u8 = 0,
     /// Payloads dropped because the mailbox was full. Must stay 0 in practice.
     extra_drops: u32 = 0,
+    /// Where a datagram goes when the peer has no socket; see `PeerSink` above the struct.
+    sink: ?PeerSink = null,
+    sink_ctx: ?*anyopaque = null,
 
     /// Arm the shared join-critical retry deadline unless an enclosing bundle
     /// already owns one. Returns whether this caller owns it; pair with
@@ -276,6 +284,10 @@ pub const Peer = struct {
     }
 
     pub fn sendRaw(self: *Peer, sock: *udp.Socket, raw: []const u8) !void {
+        if (self.sink) |sink| {
+            sink(self.sink_ctx, raw);
+            return;
+        }
         try sock.sendTo(raw, &self.addr);
     }
 
@@ -697,6 +709,13 @@ pub const Peer = struct {
                 return null;
             },
             .mtu_ok, .pong, .shutdown_ok, .empty => return null,
+            // Unreliable: the payload follows the one header byte, with no sequence to order
+            // or acknowledge. Stock's `NetPackage` on this property is delivered on first
+            // sight, and the engine dropped it here until the ABI's peer carried one.
+            .unreliable => {
+                if (raw.len < packet.header_size + 1) return null;
+                return raw[packet.header_size..];
+            },
             else => return null,
         }
     }

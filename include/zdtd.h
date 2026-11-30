@@ -1,7 +1,7 @@
 /*
  * zdtd.h - C ABI for the embeddable zdtd simulation library (libzdtd).
  *
- * ABI version: 9 (ZDTD_ABI_VERSION). The value returned by
+ * ABI version: 10 (ZDTD_ABI_VERSION). The value returned by
  * zdtd_abi_version() must equal this macro; a mismatch means the header and
  * the archive were built from different sources and the caller must stop.
  *
@@ -54,7 +54,7 @@
 extern "C" {
 #endif
 
-#define ZDTD_ABI_VERSION 9u
+#define ZDTD_ABI_VERSION 10u
 
 #define ZDTD_OK 0
 #define ZDTD_ERR_INVALID_ARGUMENT 1
@@ -236,6 +236,55 @@ typedef struct zdtd_packet_header {
  * bytes are shorter than a header or carry a framing this build refuses.
  */
 int32_t zdtd_packet_parse(const uint8_t *raw, size_t length, zdtd_packet_header *out);
+
+/*
+ * The reliability engine, for a host that owns the socket (decision 0053): sequences, acks,
+ * retransmits, fragmentation, reassembly and merged mailboxes, with a queue on each side. The
+ * caller feeds datagrams in, drains the ones the peer wants sent, and ticks its timers; the
+ * join's own policy stays in the host.
+ *
+ * Ownership: a handle is one thread's and must not be used after release.
+ */
+typedef struct zdtd_peer zdtd_peer;
+
+/*
+ * Create a peer for one connection. `connection_number` is the value the packet header's high
+ * bits carry, and the two ids are what the engine reports on the wire. Returns 1 and writes the
+ * handle, or 0 with the error text set.
+ */
+int32_t zdtd_peer_create(uint8_t connection_number, int32_t remote_id, int32_t local_id,
+                         zdtd_peer **out_peer);
+
+/* Release a peer. A NULL handle is ignored. */
+void zdtd_peer_release(zdtd_peer *peer);
+
+/*
+ * Hand one received datagram to the peer. Returns 1 when a user payload was delivered (read it
+ * with zdtd_peer_deliver before the next receive), 0 when the datagram was an ack, a probe or a
+ * fragment of a larger message, or -1 with the error text set when the peer refused it.
+ */
+int32_t zdtd_peer_receive(zdtd_peer *peer, const uint8_t *datagram, size_t length);
+
+/*
+ * Copy the payload the last receive delivered into `out` and clear it. Returns its length, or 0
+ * when there is none or `out` is too small.
+ */
+size_t zdtd_peer_deliver(zdtd_peer *peer, uint8_t *out, size_t capacity);
+
+/* Run the engine's timers: retransmits that are due and ack flushes. Call once a frame. */
+int32_t zdtd_peer_tick(zdtd_peer *peer);
+
+/*
+ * Copy one queued datagram into `out` and drop it from the queue. Returns its length, or 0 when
+ * the queue is empty or `out` is too small.
+ */
+size_t zdtd_peer_poll(zdtd_peer *peer, uint8_t *out, size_t capacity);
+
+/* Queue one reliable message, fragmented to the peer's packet size. Returns 1 when taken. */
+int32_t zdtd_peer_send_reliable(zdtd_peer *peer, const uint8_t *data, size_t length);
+
+/* Queue one unreliable datagram. Returns 1 when queued. */
+int32_t zdtd_peer_send_unreliable(zdtd_peer *peer, const uint8_t *data, size_t length);
 
 #ifdef __cplusplus
 }

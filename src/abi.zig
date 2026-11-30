@@ -25,10 +25,12 @@ const stock_loginanswer = @import("wire/stock_loginanswer.zig");
 const stock_entity = @import("wire/stock_entity.zig");
 const stock_world = @import("wire/stock_world.zig");
 const packet = @import("litenet/packet.zig");
+const litenet_peer = @import("litenet/peer.zig");
+const udp = @import("litenet/udp_socket.zig");
 
 /// Version of the exported surface. Bump whenever a signature, a status value
 /// or the ownership contract changes; include/zdtd.h states the same number.
-pub const abi_version: u32 = 9; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
+pub const abi_version: u32 = 10; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
 
 /// Status values returned by `zdtd_tick`. Must match the ZDTD_* constants in
 /// include/zdtd.h.
@@ -891,8 +893,308 @@ test "a header-only packet and an empty one are told apart by length" {
     try std.testing.expect(std.mem.indexOf(u8, msg[0..n], "shorter than a packet header") != null);
 }
 
+/// How many datagrams a peer queues before the caller polls: one window's worth, which is the
+/// most the engine can put on the wire without an ack.
+const peer_queue: usize = 64;
+
+/// One peer the host drives with bytes: the reliability engine from `litenet/peer.zig` with a
+/// queue on both sides instead of a socket. The engine's sends land in `out`, one datagram each;
+/// its delivered payload lands in `delivered`. One thread owns a peer, like the world handle.
+pub const Peer = struct {
+    allocator: std.mem.Allocator,
+    engine: litenet_peer.Peer,
+    /// A null socket: the engine never sends through it, because its sink is set.
+    sock: udp.Socket = .{},
+    out: [][packet.max_packet_size]u8 = &.{},
+    out_len: []usize = &.{},
+    out_n: usize = 0,
+    delivered: []u8 = &.{},
+    delivered_len: usize = 0,
+
+    fn sinkOf(ctx: ?*anyopaque, raw: []const u8) void {
+        const self: *Peer = @ptrCast(@alignCast(ctx.?));
+        if (self.out_n >= self.out.len or raw.len > self.out[0].len) return;
+        @memcpy(self.out[self.out_n][0..raw.len], raw);
+        self.out_len[self.out_n] = raw.len;
+        self.out_n += 1;
+    }
+};
+
+/// Create a peer for one connection: the connection number the peer's first byte carries, and
+/// the two ids the engine reports on the wire. Returns null on allocation failure.
+pub export fn zdtd_peer_create(
+    connection_number: u8,
+    remote_id: i32,
+    local_id: i32,
+    out_peer: ?*?*Peer,
+) callconv(.c) i32 {
+    const slot = out_peer orelse {
+        LastError.set("zdtd_peer_create: out_peer is NULL", .{});
+        return 0;
+    };
+    const allocator = std.heap.page_allocator;
+    const p = allocator.create(Peer) catch {
+        LastError.set("zdtd_peer_create: out of memory allocating the peer", .{});
+        return 0;
+    };
+    p.* = .{ .allocator = allocator, .engine = .{}, .sock = .{} };
+    p.out = allocator.alloc([packet.max_packet_size]u8, peer_queue) catch {
+        allocator.destroy(p);
+        LastError.set("zdtd_peer_create: out of memory allocating the send queue", .{});
+        return 0;
+    };
+    p.out_len = allocator.alloc(usize, peer_queue) catch {
+        allocator.free(p.out);
+        allocator.destroy(p);
+        LastError.set("zdtd_peer_create: out of memory allocating the send queue", .{});
+        return 0;
+    };
+    p.delivered = allocator.alloc(u8, litenet_peer.max_payload) catch {
+        allocator.free(p.out_len);
+        allocator.free(p.out);
+        allocator.destroy(p);
+        LastError.set("zdtd_peer_create: out of memory allocating the delivery buffer", .{});
+        return 0;
+    };
+    p.engine.conn_num = connection_number;
+    p.engine.remote_id = remote_id;
+    p.engine.local_id = local_id;
+    p.engine.alive = true;
+    p.engine.sink = Peer.sinkOf;
+    p.engine.sink_ctx = p;
+    slot.* = p;
+    LastError.clear();
+    return 1;
+}
+
+/// Release a peer. A null handle is ignored. The engine owns no resources beyond the buffers
+/// this handle holds.
+pub export fn zdtd_peer_release(peer_in: ?*Peer) callconv(.c) void {
+    const p = peer_in orelse return;
+    p.allocator.free(p.delivered);
+    p.allocator.free(p.out_len);
+    p.allocator.free(p.out);
+    p.allocator.destroy(p);
+}
+
+/// Hand one received datagram to the peer. Returns 1 when a user payload was delivered (read it
+/// with `zdtd_peer_deliver` before the next receive), 0 when the datagram was an ack, a probe or
+/// a part of a larger message, or -1 with the error text when the peer refused it.
+pub export fn zdtd_peer_receive(peer_in: ?*Peer, datagram: ?[*]const u8, length: usize) callconv(.c) i32 {
+    const p = peer_in orelse {
+        LastError.set("zdtd_peer_receive: peer is NULL", .{});
+        return -1;
+    };
+    const bytes = datagram orelse {
+        LastError.set("zdtd_peer_receive: datagram is NULL", .{});
+        return -1;
+    };
+    const payload = p.engine.handlePacket(&p.sock, bytes[0..length]) catch |err| {
+        LastError.set("zdtd_peer_receive: {s}", .{@errorName(err)});
+        return -1;
+    };
+    if (payload) |user| {
+        if (user.len > p.delivered.len) {
+            LastError.set(
+                "zdtd_peer_receive: a {d} byte payload exceeds the {d} this peer holds",
+                .{ user.len, p.delivered.len },
+            );
+            return -1;
+        }
+        @memcpy(p.delivered[0..user.len], user);
+        p.delivered_len = user.len;
+        LastError.clear();
+        return 1;
+    }
+    LastError.clear();
+    return 0;
+}
+
+/// Copy the payload the last `zdtd_peer_receive` delivered into `out`, and clear it. Returns its
+/// length, or 0 when there is none or `out` is too small (with the error text set).
+pub export fn zdtd_peer_deliver(peer_in: ?*Peer, out: ?[*]u8, capacity: usize) callconv(.c) usize {
+    const p = peer_in orelse return 0;
+    if (p.delivered_len == 0) return 0;
+    const target = out orelse {
+        LastError.set("zdtd_peer_deliver: out is NULL", .{});
+        return 0;
+    };
+    if (capacity < p.delivered_len) {
+        LastError.set(
+            "zdtd_peer_deliver: a {d} byte payload does not fit {d}",
+            .{ p.delivered_len, capacity },
+        );
+        return 0;
+    }
+    @memcpy(target[0..p.delivered_len], p.delivered[0..p.delivered_len]);
+    const n = p.delivered_len;
+    p.delivered_len = 0;
+    LastError.clear();
+    return n;
+}
+
+/// Run the engine's timers: retransmits that are due and ack flushes. Call it once a frame; the
+/// engine keeps its own clock.
+pub export fn zdtd_peer_tick(peer_in: ?*Peer) callconv(.c) i32 {
+    const p = peer_in orelse {
+        LastError.set("zdtd_peer_tick: peer is NULL", .{});
+        return 0;
+    };
+    p.engine.resendPending(&p.sock) catch |err| {
+        LastError.set("zdtd_peer_tick: {s}", .{@errorName(err)});
+        return 0;
+    };
+    LastError.clear();
+    return 1;
+}
+
+/// Copy one queued datagram into `out` and drop it from the queue. Returns its length, or 0 when
+/// the queue is empty or `out` is too small (with the error text set).
+pub export fn zdtd_peer_poll(peer_in: ?*Peer, out: ?[*]u8, capacity: usize) callconv(.c) usize {
+    const p = peer_in orelse return 0;
+    if (p.out_n == 0) return 0;
+    const target = out orelse {
+        LastError.set("zdtd_peer_poll: out is NULL", .{});
+        return 0;
+    };
+    if (capacity < p.out_len[0]) {
+        LastError.set(
+            "zdtd_peer_poll: a {d} byte datagram does not fit {d}",
+            .{ p.out_len[0], capacity },
+        );
+        return 0;
+    }
+    const n = p.out_len[0];
+    @memcpy(target[0..n], p.out[0][0..n]);
+    // Shift the queue down: the head is the oldest datagram, and 64 slots is not worth a ring.
+    var i: usize = 1;
+    while (i < p.out_n) : (i += 1) {
+        p.out[i - 1] = p.out[i];
+        p.out_len[i - 1] = p.out_len[i];
+    }
+    p.out_n -= 1;
+    LastError.clear();
+    return n;
+}
+
+/// Queue one reliable message, fragmenting it to the peer's packet size. Returns 1 when the
+/// engine took it (its datagrams are then in `zdtd_peer_poll`), or 0 with the error text set.
+pub export fn zdtd_peer_send_reliable(peer_in: ?*Peer, data: ?[*]const u8, length: usize) callconv(.c) i32 {
+    const p = peer_in orelse {
+        LastError.set("zdtd_peer_send_reliable: peer is NULL", .{});
+        return 0;
+    };
+    const bytes: []const u8 = if (data) |d| d[0..length] else &[_]u8{};
+    p.engine.sendReliable(&p.sock, bytes) catch |err| {
+        LastError.set("zdtd_peer_send_reliable: {s}", .{@errorName(err)});
+        return 0;
+    };
+    LastError.clear();
+    return 1;
+}
+
+/// Queue one unreliable datagram. Returns 1 when it was queued, or 0 with the error text set.
+pub export fn zdtd_peer_send_unreliable(peer_in: ?*Peer, data: ?[*]const u8, length: usize) callconv(.c) i32 {
+    const p = peer_in orelse {
+        LastError.set("zdtd_peer_send_unreliable: peer is NULL", .{});
+        return 0;
+    };
+    const bytes: []const u8 = if (data) |d| d[0..length] else &[_]u8{};
+    p.engine.sendUnreliable(&p.sock, bytes) catch |err| {
+        LastError.set("zdtd_peer_send_unreliable: {s}", .{@errorName(err)});
+        return 0;
+    };
+    LastError.clear();
+    return 1;
+}
+
+/// Move every datagram one peer queued into the other, the way a host's socket would, and return
+/// how many payloads arrived. This is the in-process link the tests use; a host runs the same
+/// loop against its socket.
+fn pump(from: *Peer, to: *Peer, delivered_count: *usize) void {
+    var buf: [packet.max_packet_size]u8 = undefined;
+    while (true) {
+        const n = zdtd_peer_poll(from, &buf, buf.len);
+        if (n == 0) break;
+        const rc = zdtd_peer_receive(to, &buf, n);
+        if (rc == 1) delivered_count.* += 1;
+    }
+}
+
+test "two peers carry a reliable message, and its payload arrives whole" {
+    var a: ?*Peer = null;
+    var b: ?*Peer = null;
+    try std.testing.expectEqual(@as(i32, 1), zdtd_peer_create(0, 1, 2, &a));
+    defer zdtd_peer_release(a);
+    try std.testing.expectEqual(@as(i32, 1), zdtd_peer_create(0, 2, 1, &b));
+    defer zdtd_peer_release(b);
+
+    const message = "the quick brown fox jumps over the lazy dog";
+    try std.testing.expectEqual(@as(i32, 1), zdtd_peer_send_reliable(a, message.ptr, message.len));
+    var delivered: usize = 0;
+    pump(a.?, b.?, &delivered);
+
+    var out: [128]u8 = undefined;
+    const n = zdtd_peer_deliver(b, &out, out.len);
+    try std.testing.expectEqual(message.len, n);
+    try std.testing.expectEqualStrings(message, out[0..n]);
+    try std.testing.expectEqual(@as(usize, 0), zdtd_last_error(null, 0));
+}
+
+test "a message larger than one datagram is fragmented and reassembled" {
+    var a: ?*Peer = null;
+    var b: ?*Peer = null;
+    try std.testing.expectEqual(@as(i32, 1), zdtd_peer_create(0, 1, 2, &a));
+    defer zdtd_peer_release(a);
+    try std.testing.expectEqual(@as(i32, 1), zdtd_peer_create(0, 2, 1, &b));
+    defer zdtd_peer_release(b);
+
+    var big: [4000]u8 = undefined;
+    for (&big, 0..) |*byte, i| byte.* = @truncate(i);
+    try std.testing.expectEqual(@as(i32, 1), zdtd_peer_send_reliable(a, &big, big.len));
+    var delivered: usize = 0;
+    pump(a.?, b.?, &delivered);
+    try std.testing.expectEqual(@as(usize, 1), delivered);
+
+    var out: [4096]u8 = undefined;
+    const n = zdtd_peer_deliver(b, &out, out.len);
+    try std.testing.expectEqual(big.len, n);
+    try std.testing.expectEqualSlices(u8, &big, out[0..n]);
+}
+
+test "an unreliable message rides one datagram and carries no retransmit" {
+    var a: ?*Peer = null;
+    var b: ?*Peer = null;
+    try std.testing.expectEqual(@as(i32, 1), zdtd_peer_create(0, 1, 2, &a));
+    defer zdtd_peer_release(a);
+    try std.testing.expectEqual(@as(i32, 1), zdtd_peer_create(0, 2, 1, &b));
+    defer zdtd_peer_release(b);
+
+    const message = "one datagram";
+    try std.testing.expectEqual(@as(i32, 1), zdtd_peer_send_unreliable(a, message.ptr, message.len));
+    var buf: [packet.max_packet_size]u8 = undefined;
+    const queued = zdtd_peer_poll(a, &buf, buf.len);
+    try std.testing.expectEqual(message.len + 1, queued);
+    try std.testing.expectEqual(@as(i32, 1), zdtd_peer_receive(b, &buf, queued));
+    var out: [64]u8 = undefined;
+    const n = zdtd_peer_deliver(b, &out, out.len);
+    try std.testing.expectEqualStrings(message, out[0..n]);
+}
+
+test "a peer refuses a null handle and an oversized delivery" {
+    var out: [8]u8 = undefined;
+    try std.testing.expectEqual(@as(usize, 0), zdtd_peer_poll(null, &out, out.len));
+    try std.testing.expectEqual(@as(i32, -1), zdtd_peer_receive(null, &out, out.len));
+    var a: ?*Peer = null;
+    try std.testing.expectEqual(@as(i32, 1), zdtd_peer_create(0, 1, 2, &a));
+    defer zdtd_peer_release(a);
+    try std.testing.expectEqual(@as(usize, 0), zdtd_peer_poll(a, &out, out.len));
+    try std.testing.expectEqual(@as(usize, 0), zdtd_peer_deliver(a, &out, out.len));
+    zdtd_peer_release(null);
+}
+
 test "abi version is the value the header promises" {
-    try std.testing.expectEqual(@as(u32, 9), zdtd_abi_version());
+    try std.testing.expectEqual(@as(u32, 10), zdtd_abi_version());
 }
 
 test "a package name maps to the id the table advertises" {
