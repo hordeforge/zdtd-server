@@ -121,6 +121,22 @@ int main(void) {
         zdtd_destroy(world);
         return 1;
     }
+
+    /* The spawn head: entityId i32 | fileVersion u8 | class i32 | id i32 | lifetime f32 | xyz. */
+    uint8_t spawn_head[29] = {0};
+    spawn_head[0] = 0x7A; /* entity 122 */
+    spawn_head[4] = 36;   /* file version */
+    zdtd_spawn_head head;
+    if (zdtd_entity_spawn_parse(spawn_head, sizeof spawn_head, &head) != 1) {
+        zdtd_destroy(world);
+        return report_failure("zdtd_entity_spawn_parse");
+    }
+    if (head.entity_id != 122 || head.file_version != 36) {
+        fprintf(stderr, "abi-smoke: the spawn head reads entity %d version %u\n",
+                (int)head.entity_id, (unsigned)head.file_version);
+        zdtd_destroy(world);
+        return 1;
+    }
         zdtd_destroy(world);
         return 1;
     }
@@ -136,6 +152,22 @@ int main(void) {
     }
     if (motion.entity_id != 107) {
         fprintf(stderr, "abi-smoke: the motion read entity %d\n", (int)motion.entity_id);
+        zdtd_destroy(world);
+        return 1;
+    }
+
+    /* The spawn head: entityId i32 | fileVersion u8 | class i32 | id i32 | lifetime f32 | xyz. */
+    uint8_t spawn_head[29] = {0};
+    spawn_head[0] = 0x7A; /* entity 122 */
+    spawn_head[4] = 36;   /* file version */
+    zdtd_spawn_head head;
+    if (zdtd_entity_spawn_parse(spawn_head, sizeof spawn_head, &head) != 1) {
+        zdtd_destroy(world);
+        return report_failure("zdtd_entity_spawn_parse");
+    }
+    if (head.entity_id != 122 || head.file_version != 36) {
+        fprintf(stderr, "abi-smoke: the spawn head reads entity %d version %u\n",
+                (int)head.entity_id, (unsigned)head.file_version);
         zdtd_destroy(world);
         return 1;
     }

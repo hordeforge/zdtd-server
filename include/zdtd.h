@@ -1,7 +1,7 @@
 /*
  * zdtd.h - C ABI for the embeddable zdtd simulation library (libzdtd).
  *
- * ABI version: 13 (ZDTD_ABI_VERSION). The value returned by
+ * ABI version: 14 (ZDTD_ABI_VERSION). The value returned by
  * zdtd_abi_version() must equal this macro; a mismatch means the header and
  * the archive were built from different sources and the caller must stop.
  *
@@ -54,7 +54,7 @@
 extern "C" {
 #endif
 
-#define ZDTD_ABI_VERSION 13u
+#define ZDTD_ABI_VERSION 14u
 
 #define ZDTD_OK 0
 #define ZDTD_ERR_INVALID_ARGUMENT 1
@@ -305,6 +305,28 @@ typedef struct zdtd_motion {
  * coordinate is outside the world bound.
  */
 int32_t zdtd_entity_pos_and_rot_parse(const uint8_t *body, size_t length, zdtd_motion *out);
+
+/*
+ * The head of a NetPackageEntitySpawn body: the targeted entity's id, its class, its creation
+ * id, its file version and where it stands. The class-specific tail behind it is not read;
+ * `wire_head_len` is the head's length, not the body's.
+ */
+typedef struct zdtd_spawn_head {
+    int32_t entity_id;
+    int32_t entity_class;
+    int32_t creation_id;
+    uint8_t file_version;
+    float x;
+    float y;
+    float z;
+    size_t wire_head_len;
+} zdtd_spawn_head;
+
+/*
+ * Read a NetPackageEntitySpawn body's head. Returns 1 and fills `out`, or 0 with the error text
+ * set when the body is short.
+ */
+int32_t zdtd_entity_spawn_parse(const uint8_t *body, size_t length, zdtd_spawn_head *out);
 
 /*
  * The reliability engine, for a host that owns the socket (decision 0053): sequences, acks,
