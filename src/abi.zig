@@ -22,10 +22,11 @@ const stock_frame = @import("wire/stock_frame.zig");
 const stock_ids = @import("wire/stock_ids.zig");
 const stock_login = @import("wire/stock_login.zig");
 const stock_loginanswer = @import("wire/stock_loginanswer.zig");
+const stock_entity = @import("wire/stock_entity.zig");
 
 /// Version of the exported surface. Bump whenever a signature, a status value
 /// or the ownership contract changes; include/zdtd.h states the same number.
-pub const abi_version: u32 = 4; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
+pub const abi_version: u32 = 5; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
 
 /// Status values returned by `zdtd_tick`. Must match the ZDTD_* constants in
 /// include/zdtd.h.
@@ -447,8 +448,90 @@ test "the package ids body names every advertised package in id order" {
     try std.testing.expect(std.mem.indexOf(u8, msg[0..msg_len], "do not fit") != null);
 }
 
+/// One world spawn point, as `SpawnPointList` carries it.
+pub const SpawnPoint = extern struct {
+    x: f32,
+    y: f32,
+    z: f32,
+    heading: f32,
+    team: i32,
+    /// -1 means every game mode, which is stock's default for world spawns.
+    active_in_game_mode: i32,
+};
+
+/// Build a `NetPackageWorldSpawnPoints` body: the list version byte, the count, then each
+/// point (a zero `u16`, the position, the heading, the team and the game-mode field).
+/// Returns the bytes written, or 0 with the error text set when the output is too small.
+pub export fn zdtd_spawn_points_build(
+    points: ?[*]const SpawnPoint,
+    count: usize,
+    out: ?[*]u8,
+    out_capacity: usize,
+) callconv(.c) usize {
+    const target = out orelse {
+        LastError.set("zdtd_spawn_points_build: out is NULL", .{});
+        return 0;
+    };
+    const entries: []const stock_entity.SpawnPointEntry = if (points) |p| blk: {
+        var converted: [256]stock_entity.SpawnPointEntry = undefined;
+        if (count > converted.len) {
+            LastError.set("zdtd_spawn_points_build: {d} point(s) exceed the {d} this call takes", .{ count, converted.len });
+            return 0;
+        }
+        for (p[0..count], 0..) |point, i| {
+            converted[i] = .{
+                .x = point.x,
+                .y = point.y,
+                .z = point.z,
+                .heading = point.heading,
+                .team = point.team,
+                .active_in_game_mode = point.active_in_game_mode,
+            };
+        }
+        break :blk converted[0..count];
+    } else &[_]stock_entity.SpawnPointEntry{};
+    const body = stock_entity.buildWorldSpawnPointsBody(target[0..out_capacity], entries) catch {
+        LastError.set(
+            "zdtd_spawn_points_build: {d} point(s) do not fit {d} byte(s)",
+            .{ count, out_capacity },
+        );
+        return 0;
+    };
+    LastError.clear();
+    return body.len;
+}
+
+test "the world spawn points body carries every point in order" {
+    var buf: [256]u8 = undefined;
+    const points = [_]SpawnPoint{
+        .{ .x = 100, .y = 70, .z = -200, .heading = 90, .team = 0, .active_in_game_mode = -1 },
+        .{ .x = -5.5, .y = 64.25, .z = 3, .heading = 180, .team = 2, .active_in_game_mode = 1 },
+    };
+    const n = zdtd_spawn_points_build(&points, points.len, &buf, buf.len);
+    try std.testing.expect(n > 0);
+    var r: @import("wire/binary.zig").Reader = .{ .data = buf[0..n] };
+    try std.testing.expectEqual(@as(u8, 2), try r.readByte());
+    try std.testing.expectEqual(@as(i32, 2), try r.readI32());
+    for (points) |expected| {
+        try std.testing.expectEqual(@as(u16, 0), try r.readU16());
+        try std.testing.expectEqual(expected.x, try r.readF32());
+        try std.testing.expectEqual(expected.y, try r.readF32());
+        try std.testing.expectEqual(expected.z, try r.readF32());
+        try std.testing.expectEqual(expected.heading, try r.readF32());
+        try std.testing.expectEqual(expected.team, try r.readI32());
+        try std.testing.expectEqual(expected.active_in_game_mode, try r.readI32());
+    }
+    try std.testing.expectEqual(@as(usize, 0), zdtd_last_error(null, 0));
+
+    var tiny: [8]u8 = undefined;
+    try std.testing.expectEqual(@as(usize, 0), zdtd_spawn_points_build(&points, points.len, &tiny, tiny.len));
+    var msg: [256]u8 = undefined;
+    const msg_len = zdtd_last_error(&msg, msg.len);
+    try std.testing.expect(std.mem.indexOf(u8, msg[0..msg_len], "do not fit") != null);
+}
+
 test "abi version is the value the header promises" {
-    try std.testing.expectEqual(@as(u32, 4), zdtd_abi_version());
+    try std.testing.expectEqual(@as(u32, 5), zdtd_abi_version());
 }
 
 test "a package name maps to the id the table advertises" {
