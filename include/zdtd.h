@@ -1,7 +1,7 @@
 /*
  * zdtd.h - C ABI for the embeddable zdtd simulation library (libzdtd).
  *
- * ABI version: 12 (ZDTD_ABI_VERSION). The value returned by
+ * ABI version: 13 (ZDTD_ABI_VERSION). The value returned by
  * zdtd_abi_version() must equal this macro; a mismatch means the header and
  * the archive were built from different sources and the caller must stop.
  *
@@ -54,7 +54,7 @@
 extern "C" {
 #endif
 
-#define ZDTD_ABI_VERSION 12u
+#define ZDTD_ABI_VERSION 13u
 
 #define ZDTD_OK 0
 #define ZDTD_ERR_INVALID_ARGUMENT 1
@@ -284,6 +284,27 @@ typedef struct zdtd_packet_header {
  * bytes are shorter than a header or carry a framing this build refuses.
  */
 int32_t zdtd_packet_parse(const uint8_t *raw, size_t length, zdtd_packet_header *out);
+
+/*
+ * `NetPackageEntityPosAndRot`'s body, read out of the wire. `wire_length` is where the stock
+ * body ends: a quaternion rotation branch makes the length variable and a peer may append
+ * trailing bytes, so a relay forwards `body[0..wire_length]`, never the raw slice.
+ */
+typedef struct zdtd_motion {
+    int32_t entity_id;
+    float x;
+    float y;
+    float z;
+    uint8_t on_ground;
+    size_t wire_length;
+} zdtd_motion;
+
+/*
+ * Read a NetPackageEntityPosAndRot body (NetPackageEntityTeleport rides the same wire).
+ * Returns 1 and fills `out`, or 0 with the error text set when the body is short or a
+ * coordinate is outside the world bound.
+ */
+int32_t zdtd_entity_pos_and_rot_parse(const uint8_t *body, size_t length, zdtd_motion *out);
 
 /*
  * The reliability engine, for a host that owns the socket (decision 0053): sequences, acks,
