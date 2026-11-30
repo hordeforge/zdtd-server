@@ -294,7 +294,11 @@ pub export fn zdtd_frame_decode_alloc(
         return 0;
     };
     const allocator = std.heap.page_allocator;
-    const cap = @min(@as(usize, 4) << 20, length *| frame.max_inflate_ratio);
+    // A stock chunk's compressed envelope is about 120 bytes and inflates to about 8.4 KB
+    // (ratio ~71), past the plain parser's 64x guard, so this path carries a floor: the
+    // largest single chunk fits 256 KiB, and the 4 MiB absolute cap is the real bound. The
+    // guard still stops a tiny datagram from forcing a huge allocation.
+    const cap = @min(@as(usize, 4) << 20, @max(length *| frame.max_inflate_ratio, 256 * 1024));
     const scratch = allocator.alloc(u8, @max(cap, 1)) catch {
         LastError.set("zdtd_frame_decode_alloc: out of memory for {d} byte(s)", .{cap});
         return 0;
@@ -409,6 +413,44 @@ test "a compressed body larger than the plain scratch decodes through the alloc 
     try std.testing.expectEqualSlices(u8, body, read);
     zdtd_frame_bytes_free(body_ptr, body_read);
     zdtd_frame_bytes_free(null, 0);
+}
+
+test "a small envelope that inflates past the ratio guard decodes through the alloc call" {
+    // The shape a stock S2C chunk has: a highly compressible body, so the envelope is tiny
+    // and the ratio is far past 64x. 8 KiB of one value compresses to a few dozen bytes.
+    const id = stock_ids.idOf("NetPackageChunk").?;
+    const body_len = 8 * 1024;
+    const body = try std.testing.allocator.alloc(u8, body_len);
+    defer std.testing.allocator.free(body);
+    @memset(body, 0x07);
+    const frame_buf = try std.testing.allocator.alloc(u8, body_len + 4096);
+    defer std.testing.allocator.free(frame_buf);
+
+    var window: [frame.DeflateFramer.window_len]u8 = undefined;
+    var framer: frame.DeflateFramer = undefined;
+    try framer.begin(frame_buf, &window, 1, id, body.len);
+    try framer.writer().writeAll(body);
+    const framed = try framer.finish();
+    try std.testing.expect(framed.len * frame.max_inflate_ratio < body_len);
+
+    var name_buf: [64]u8 = undefined;
+    var name_len: usize = 0;
+    var body_ptr: ?[*]u8 = null;
+    var body_read: usize = 0;
+    const ok = zdtd_frame_decode_alloc(
+        framed.ptr,
+        framed.len,
+        &name_buf,
+        name_buf.len,
+        &name_len,
+        &body_ptr,
+        &body_read,
+    );
+    try std.testing.expectEqual(@as(i32, 1), ok);
+    try std.testing.expectEqualStrings("NetPackageChunk", name_buf[0..name_len]);
+    try std.testing.expectEqual(body_len, body_read);
+    try std.testing.expectEqualSlices(u8, body, body_ptr.?[0..body_read]);
+    zdtd_frame_bytes_free(body_ptr, body_read);
 }
 
 /// `NetPackagePlayerLogin`'s body, read into fixed buffers. The struct is part of the ABI:
