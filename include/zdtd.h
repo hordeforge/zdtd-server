@@ -1,7 +1,7 @@
 /*
  * zdtd.h - C ABI for the embeddable zdtd simulation library (libzdtd).
  *
- * ABI version: 3 (ZDTD_ABI_VERSION). The value returned by
+ * ABI version: 4 (ZDTD_ABI_VERSION). The value returned by
  * zdtd_abi_version() must equal this macro; a mismatch means the header and
  * the archive were built from different sources and the caller must stop.
  *
@@ -54,7 +54,7 @@
 extern "C" {
 #endif
 
-#define ZDTD_ABI_VERSION 3u
+#define ZDTD_ABI_VERSION 4u
 
 #define ZDTD_OK 0
 #define ZDTD_ERR_INVALID_ARGUMENT 1
@@ -135,6 +135,15 @@ int32_t zdtd_login_parse(const uint8_t *body, size_t length, zdtd_login *out);
  */
 size_t zdtd_login_answer_build(uint8_t allowed, const uint8_t *data, size_t data_length,
                                uint8_t *out, size_t out_capacity);
+
+/*
+ * Build a `NetPackagePackageIds` body from the table this build advertises: the version
+ * numbers, the count, every package name in id order, then the two flags (EAC off, no host
+ * token). This is the first package after the challenge; a client must take its ids from it.
+ * Returns the bytes written, or 0 with the error text set when `out` is too small.
+ */
+size_t zdtd_package_ids_build(uint8_t release_type, int32_t major, int32_t minor, int32_t build,
+                              uint8_t *out, size_t out_capacity);
 
 #ifdef __cplusplus
 }
