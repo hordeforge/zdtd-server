@@ -24,10 +24,11 @@ const stock_login = @import("wire/stock_login.zig");
 const stock_loginanswer = @import("wire/stock_loginanswer.zig");
 const stock_entity = @import("wire/stock_entity.zig");
 const stock_world = @import("wire/stock_world.zig");
+const packet = @import("litenet/packet.zig");
 
 /// Version of the exported surface. Bump whenever a signature, a status value
 /// or the ownership contract changes; include/zdtd.h states the same number.
-pub const abi_version: u32 = 7; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
+pub const abi_version: u32 = 8; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
 
 /// Status values returned by `zdtd_tick`. Must match the ZDTD_* constants in
 /// include/zdtd.h.
@@ -666,8 +667,130 @@ test "the world info body carries its name and the flags a stock map needs" {
     try std.testing.expect(std.mem.indexOf(u8, msg[0..msg_len], "does not fit") != null);
 }
 
+/// A LiteNet connect request's fixed part, as `parseConnectRequest` reads it: the peer's
+/// connection time, its connection number (the low bits of the first byte) and its peer id.
+/// `data_length` counts the bytes after the target address, which is where the connect key and
+/// the peer's own payload live.
+pub const ConnectRequest = extern struct {
+    connection_time: i64,
+    connection_number: u8,
+    peer_id: i32,
+    data_length: usize,
+};
+
+/// Parse the first packet a client sends. Returns 1 and fills `out` when it is a connect
+/// request for this build's protocol id, or 0 with the error text set: not a connect request,
+/// another protocol, or a truncated packet.
+pub export fn zdtd_connect_request_parse(
+    raw: ?[*]const u8,
+    length: usize,
+    out: ?*ConnectRequest,
+) callconv(.c) i32 {
+    const target = out orelse {
+        LastError.set("zdtd_connect_request_parse: out is NULL", .{});
+        return 0;
+    };
+    const bytes = raw orelse {
+        LastError.set("zdtd_connect_request_parse: raw is NULL", .{});
+        return 0;
+    };
+    const request = packet.parseConnectRequest(bytes[0..length]) orelse {
+        LastError.set(
+            "zdtd_connect_request_parse: not a connect request for protocol {d}",
+            .{packet.protocol_id},
+        );
+        return 0;
+    };
+    target.* = .{
+        .connection_time = request.connection_time,
+        .connection_number = request.connection_number,
+        .peer_id = request.peer_id,
+        .data_length = request.data.len,
+    };
+    LastError.clear();
+    return 1;
+}
+
+/// Build the accept a server answers a connect request with: the connection number echoed in
+/// both places, the peer's connection time and the local peer id it was given. Returns the
+/// bytes written, or 0 with the error text set when `out` is too small.
+pub export fn zdtd_connect_accept_build(
+    connection_number: u8,
+    connection_time: i64,
+    connect_num: u8,
+    local_peer_id: i32,
+    out: ?[*]u8,
+    out_capacity: usize,
+) callconv(.c) usize {
+    const target = out orelse {
+        LastError.set("zdtd_connect_accept_build: out is NULL", .{});
+        return 0;
+    };
+    const accept = packet.writeConnectAcceptParts(
+        target[0..out_capacity],
+        connection_time,
+        connection_number,
+        connect_num,
+        local_peer_id,
+    ) catch {
+        LastError.set(
+            "zdtd_connect_accept_build: an accept does not fit {d} byte(s)",
+            .{out_capacity},
+        );
+        return 0;
+    };
+    return accept.len;
+}
+
+test "a connect request for this protocol parses, and another protocol does not" {
+    var raw: [64]u8 = undefined;
+    raw[0] = packet.makeByte0(.connect_request, 1);
+    std.mem.writeInt(i32, raw[1..5], packet.protocol_id, .little);
+    std.mem.writeInt(i64, raw[5..13], 123456789, .little);
+    std.mem.writeInt(i32, raw[13..17], 7, .little);
+    raw[17] = 16;
+    @memset(raw[18..34], 0);
+    raw[34] = 0xAA;
+
+    var request: ConnectRequest = undefined;
+    try std.testing.expectEqual(@as(i32, 1), zdtd_connect_request_parse(&raw, 35, &request));
+    try std.testing.expectEqual(@as(i64, 123456789), request.connection_time);
+    try std.testing.expectEqual(@as(u8, 1), request.connection_number);
+    try std.testing.expectEqual(@as(i32, 7), request.peer_id);
+    try std.testing.expectEqual(@as(usize, 1), request.data_length);
+
+    // Another protocol id is a refusal, which is what makes a mismatched build not join.
+    std.mem.writeInt(i32, raw[1..5], packet.protocol_id + 1, .little);
+    try std.testing.expectEqual(@as(i32, 0), zdtd_connect_request_parse(&raw, 35, &request));
+    var msg: [256]u8 = undefined;
+    const n = zdtd_last_error(&msg, msg.len);
+    try std.testing.expect(std.mem.indexOf(u8, msg[0..n], "not a connect request") != null);
+
+    // A packet of another property is refused too.
+    raw[0] = packet.makeByte0(.connect_accept, 1);
+    try std.testing.expectEqual(@as(i32, 0), zdtd_connect_request_parse(&raw, 35, &request));
+}
+
+test "the connect accept echoes the numbers and carries the local peer id" {
+    var buf: [32]u8 = undefined;
+    const n = zdtd_connect_accept_build(3, 987654321, 42, 11, &buf, buf.len);
+    try std.testing.expectEqual(packet.connect_accept_size, n);
+    try std.testing.expectEqual(packet.Property.connect_accept, packet.propertyOf(buf[0]));
+    // Byte0's high bits are the peer's connection number; offset 9 is the accept's own.
+    try std.testing.expectEqual(@as(u8, 3), packet.connectionNumberOf(buf[0]));
+    try std.testing.expectEqual(@as(u8, 42), buf[9]);
+    try std.testing.expectEqual(@as(i64, 987654321), std.mem.readInt(i64, buf[1..9], .little));
+    try std.testing.expectEqual(@as(i32, 11), std.mem.readInt(i32, buf[11..15], .little));
+
+    var tiny: [4]u8 = undefined;
+    try std.testing.expectEqual(@as(usize, 0), zdtd_connect_accept_build(3, 1, 42, 11, &tiny, tiny.len));
+    var msg: [256]u8 = undefined;
+    const msgl = zdtd_last_error(&msg, msg.len);
+    try std.testing.expect(std.mem.indexOf(u8, msg[0..msgl], "does not fit") != null);
+}
+
 test "abi version is the value the header promises" {
-    try std.testing.expectEqual(@as(u32, 7), zdtd_abi_version());
+    try std.testing.expectEqual(@as(u32, 8), zdtd_abi_version());
 }
 
 test "a package name maps to the id the table advertises" {
