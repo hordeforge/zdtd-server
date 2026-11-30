@@ -23,10 +23,11 @@ const stock_ids = @import("wire/stock_ids.zig");
 const stock_login = @import("wire/stock_login.zig");
 const stock_loginanswer = @import("wire/stock_loginanswer.zig");
 const stock_entity = @import("wire/stock_entity.zig");
+const stock_world = @import("wire/stock_world.zig");
 
 /// Version of the exported surface. Bump whenever a signature, a status value
 /// or the ownership contract changes; include/zdtd.h states the same number.
-pub const abi_version: u32 = 5; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
+pub const abi_version: u32 = 6; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
 
 /// Status values returned by `zdtd_tick`. Must match the ZDTD_* constants in
 /// include/zdtd.h.
@@ -530,8 +531,77 @@ test "the world spawn points body carries every point in order" {
     try std.testing.expect(std.mem.indexOf(u8, msg[0..msg_len], "do not fit") != null);
 }
 
+/// Build a `NetPackageChunkClusterInfo` body: the cluster's name, its chunk bounds, the
+/// infinite flag and its position. `b_infinite` false means a fixed-size world, whose bounds
+/// are the provider's. Returns the bytes written, or 0 with the error text set when the output
+/// is too small or the name is NULL.
+pub export fn zdtd_chunk_cluster_build(
+    name: ?[*]const u8,
+    name_length: usize,
+    min_x: i32,
+    min_y: i32,
+    max_x: i32,
+    max_y: i32,
+    b_infinite: u8,
+    pos_x: f32,
+    pos_y: f32,
+    pos_z: f32,
+    out: ?[*]u8,
+    out_capacity: usize,
+) callconv(.c) usize {
+    const target = out orelse {
+        LastError.set("zdtd_chunk_cluster_build: out is NULL", .{});
+        return 0;
+    };
+    const name_bytes = name orelse {
+        LastError.set("zdtd_chunk_cluster_build: name is NULL", .{});
+        return 0;
+    };
+    const body = stock_world.buildChunkClusterInfoBody(
+        target[0..out_capacity],
+        name_bytes[0..name_length],
+        .{ min_x, min_y },
+        .{ max_x, max_y },
+        b_infinite != 0,
+        .{ pos_x, pos_y, pos_z },
+    ) catch {
+        LastError.set(
+            "zdtd_chunk_cluster_build: '{s}' with {d} bound(s) does not fit {d} byte(s)",
+            .{ name_bytes[0..name_length], 4, out_capacity },
+        );
+        return 0;
+    };
+    LastError.clear();
+    return body.len;
+}
+
+test "the chunk cluster body carries its name, bounds, flag and position" {
+    var buf: [128]u8 = undefined;
+    const name = "Navezgane";
+    const n = zdtd_chunk_cluster_build(name.ptr, name.len, -195, -198, 195, 195, 0, 0, 0, 0, &buf, buf.len);
+    try std.testing.expect(n > 0);
+    var r: @import("wire/binary.zig").Reader = .{ .data = buf[0..n] };
+    var read_name: [64]u8 = undefined;
+    try std.testing.expectEqualStrings(name, try r.readString(&read_name));
+    try std.testing.expectEqual(@as(i32, -195), try r.readI32());
+    try std.testing.expectEqual(@as(i32, -198), try r.readI32());
+    try std.testing.expectEqual(@as(i32, 195), try r.readI32());
+    try std.testing.expectEqual(@as(i32, 195), try r.readI32());
+    try std.testing.expectEqual(false, try r.readBool());
+    try std.testing.expectEqual(@as(f32, 0), try r.readF32());
+    try std.testing.expectEqual(@as(f32, 0), try r.readF32());
+    try std.testing.expectEqual(@as(f32, 0), try r.readF32());
+    try std.testing.expectEqual(@as(usize, n), r.pos);
+
+    var tiny: [4]u8 = undefined;
+    try std.testing.expectEqual(@as(usize, 0), zdtd_chunk_cluster_build(name.ptr, name.len, 0, 0, 1, 1, 1, 0, 0, 0, &tiny, tiny.len));
+    var msg: [256]u8 = undefined;
+    const msg_len = zdtd_last_error(&msg, msg.len);
+    try std.testing.expect(std.mem.indexOf(u8, msg[0..msg_len], "does not fit") != null);
+}
+
 test "abi version is the value the header promises" {
-    try std.testing.expectEqual(@as(u32, 5), zdtd_abi_version());
+    try std.testing.expectEqual(@as(u32, 6), zdtd_abi_version());
 }
 
 test "a package name maps to the id the table advertises" {
