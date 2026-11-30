@@ -59,6 +59,8 @@ pub fn buildChallenge(out: *[challenge_size]u8, guid: [16]u8) void {
 /// (the block id mapping is ~953 KB) only needs a larger slice, not a second
 /// decompressor.
 fn inflateInto(scratch: []u8, src: []const u8) ?[]const u8 {
+    // `scratch` is already the effective output bound: the plain path passes a slot the
+    // ratio guard has capped, the allocating path a buffer its own caller sized.
     const first: flate.Container = if (src.len >= 2 and src[0] == 0x1f and src[1] == 0x8b)
         .gzip
     else if (src.len >= 2 and src[0] & 0x0f == 8 and (@as(u16, src[0]) << 8 | src[1]) % 31 == 0)
@@ -74,7 +76,7 @@ fn inflateInto(scratch: []u8, src: []const u8) ?[]const u8 {
         &.{ .raw, .zlib, .gzip }
     else
         &.{first};
-    const cap = @min(scratch.len, src.len *| max_inflate_ratio);
+    const cap = scratch.len;
     for (containers) |container| {
         var in: std.Io.Reader = .fixed(src);
         var out: std.Io.Writer = .fixed(scratch[0..cap]);
@@ -120,7 +122,7 @@ pub fn parseChannelPayload(st: *ParseState, data: []const u8, out: []Package) us
     // Nested parse through one context would overwrite st.storage while an
     // outer Package.body still aliases it. A nested compressed envelope fails
     // closed; an uncompressed one needs no scratch and has always been read.
-    return parseChannelPayloadShared(st.storage[0..], st.depth > 1, data, out);
+    return parseChannelPayloadShared(st.storage[0..], true, st.depth > 1, data, out);
 }
 
 /// Parse one envelope with an inflate scratch the caller owns. This is the path
@@ -129,10 +131,12 @@ pub fn parseChannelPayload(st: *ParseState, data: []const u8, out: []Package) us
 /// `parseChannelPayload` (RE protocol-frames.md; the client picks the inflate
 /// path off the per-envelope `compressed` byte, asm.il 792605).
 pub fn parseChannelPayloadInto(scratch: []u8, data: []const u8, out: []Package) usize {
-    return parseChannelPayloadShared(scratch, false, data, out);
+    // The caller owns the bound; the attacker-facing ratio guard belongs to the
+    // plain path's fixed slot, not to a buffer someone sized deliberately.
+    return parseChannelPayloadShared(scratch, false, false, data, out);
 }
 
-fn parseChannelPayloadShared(scratch: []u8, nested: bool, data: []const u8, out: []Package) usize {
+fn parseChannelPayloadShared(scratch: []u8, ratio_capped: bool, nested: bool, data: []const u8, out: []Package) usize {
     if (data.len < 9) return 0;
     var o: usize = 1; // skip channel
     const payload_size: i32 = std.mem.readInt(i32, data[o..][0..4], .little);
@@ -152,7 +156,8 @@ fn parseChannelPayloadShared(scratch: []u8, nested: bool, data: []const u8, out:
     const raw = data[o .. o + ps];
     const stream: []const u8 = if (compressed != 0) blk: {
         if (nested) return 0;
-        const inflated = inflateInto(scratch, raw) orelse return 0;
+        const cap = if (ratio_capped) @min(scratch.len, raw.len *| max_inflate_ratio) else scratch.len;
+        const inflated = inflateInto(scratch[0..cap], raw) orelse return 0;
         break :blk inflated;
     } else raw;
 
