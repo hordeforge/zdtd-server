@@ -48,6 +48,42 @@ int main(void) {
         return 1;
     }
 
+    uint8_t address[16] = {0};
+    address[10] = 0xff;
+    address[11] = 0xff;
+    address[12] = 127;
+    address[15] = 1;
+    uint8_t packet[64];
+    size_t request_length = zdtd_connect_request_build(123456789, 1, 7, address, sizeof address,
+                                                       (const uint8_t *)"hunter2", 7, packet,
+                                                       sizeof packet);
+    if (request_length == 0) {
+        zdtd_destroy(world);
+        return report_failure("zdtd_connect_request_build");
+    }
+    zdtd_connect_request request;
+    if (zdtd_connect_request_parse(packet, request_length, &request) != 1) {
+        zdtd_destroy(world);
+        return report_failure("zdtd_connect_request_parse");
+    }
+    size_t accept_length = zdtd_connect_accept_build(request.connection_number,
+                                                     request.connection_time, 42, 11, packet,
+                                                     sizeof packet);
+    if (accept_length == 0) {
+        zdtd_destroy(world);
+        return report_failure("zdtd_connect_accept_build");
+    }
+    zdtd_connect_accept accept;
+    if (zdtd_connect_accept_parse(packet, accept_length, &accept) != 1) {
+        zdtd_destroy(world);
+        return report_failure("zdtd_connect_accept_parse");
+    }
+    if (accept.connect_num != 42 || accept.local_peer_id != 11) {
+        fprintf(stderr, "abi-smoke: an accept reads back another pair\n");
+        zdtd_destroy(world);
+        return 1;
+    }
+
     zdtd_destroy(world);
     printf("abi-smoke: ok abi=%u ticks=3\n", (unsigned)version);
     return 0;
