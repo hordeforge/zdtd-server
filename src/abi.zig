@@ -25,7 +25,7 @@ const stock_loginanswer = @import("wire/stock_loginanswer.zig");
 
 /// Version of the exported surface. Bump whenever a signature, a status value
 /// or the ownership contract changes; include/zdtd.h states the same number.
-pub const abi_version: u32 = 3; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
+pub const abi_version: u32 = 4; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
 
 /// Status values returned by `zdtd_tick`. Must match the ZDTD_* constants in
 /// include/zdtd.h.
@@ -380,8 +380,75 @@ test "a short login body is refused by name" {
     try std.testing.expect(std.mem.startsWith(u8, msg[0..n], "zdtd_login_parse:"));
 }
 
+/// Build a `NetPackagePackageIds` body from the table this build advertises: the version
+/// numbers, the count, every name in id order, then the two flags (EAC off, no host token).
+/// Returns the bytes written, or 0 with the error text set when `out` is too small.
+///
+/// This is the first package after the challenge, and the client must take its ids from it
+/// rather than hardcoding them; a gateway relaying to a stock client builds it the same way.
+pub export fn zdtd_package_ids_build(
+    release_type: u8,
+    major: i32,
+    minor: i32,
+    build: i32,
+    out: ?[*]u8,
+    out_capacity: usize,
+) callconv(.c) usize {
+    const target = out orelse {
+        LastError.set("zdtd_package_ids_build: out is NULL", .{});
+        return 0;
+    };
+    const ver: stock_ids.VersionInfo = .{
+        .release_type = release_type,
+        .major = major,
+        .minor = minor,
+        .build = build,
+    };
+    const body = stock_ids.buildPackageIdsBody(
+        target[0..out_capacity],
+        ver,
+        &stock_ids.default_mappings,
+    ) catch {
+        LastError.set(
+            "zdtd_package_ids_build: the {d} names do not fit {d} byte(s)",
+            .{ stock_ids.default_mappings.len, out_capacity },
+        );
+        return 0;
+    };
+    LastError.clear();
+    return body.len;
+}
+
+test "the package ids body names every advertised package in id order" {
+    var buf: [16384]u8 = undefined;
+    const n = zdtd_package_ids_build(1, 3, 30, 18, &buf, buf.len);
+    try std.testing.expect(n > 0);
+    var r: @import("wire/binary.zig").Reader = .{ .data = buf[0..n] };
+    try std.testing.expectEqual(@as(u8, 1), try r.readByte());
+    try std.testing.expectEqual(@as(i32, 3), try r.readI32());
+    try std.testing.expectEqual(@as(i32, 30), try r.readI32());
+    try std.testing.expectEqual(@as(i32, 18), try r.readI32());
+    const count = try r.readI32();
+    try std.testing.expectEqual(@as(i32, @intCast(stock_ids.default_mappings.len)), count);
+    var name_buf: [256]u8 = undefined;
+    for (stock_ids.default_mappings) |expected| {
+        const read = try r.readString(&name_buf);
+        try std.testing.expectEqualStrings(expected, read);
+    }
+    try std.testing.expectEqual(false, try r.readBool());
+    try std.testing.expectEqual(false, try r.readBool());
+    try std.testing.expectEqual(@as(usize, 0), zdtd_last_error(null, 0));
+
+    // A buffer that cannot hold the names is refused by size, not truncated.
+    var tiny: [16]u8 = undefined;
+    try std.testing.expectEqual(@as(usize, 0), zdtd_package_ids_build(1, 3, 30, 18, &tiny, tiny.len));
+    var msg: [256]u8 = undefined;
+    const msg_len = zdtd_last_error(&msg, msg.len);
+    try std.testing.expect(std.mem.indexOf(u8, msg[0..msg_len], "do not fit") != null);
+}
+
 test "abi version is the value the header promises" {
-    try std.testing.expectEqual(@as(u32, 3), zdtd_abi_version());
+    try std.testing.expectEqual(@as(u32, 4), zdtd_abi_version());
 }
 
 test "a package name maps to the id the table advertises" {
