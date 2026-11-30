@@ -1,7 +1,7 @@
 /*
  * zdtd.h - C ABI for the embeddable zdtd simulation library (libzdtd).
  *
- * ABI version: 6 (ZDTD_ABI_VERSION). The value returned by
+ * ABI version: 7 (ZDTD_ABI_VERSION). The value returned by
  * zdtd_abi_version() must equal this macro; a mismatch means the header and
  * the archive were built from different sources and the caller must stop.
  *
@@ -54,7 +54,7 @@
 extern "C" {
 #endif
 
-#define ZDTD_ABI_VERSION 6u
+#define ZDTD_ABI_VERSION 7u
 
 #define ZDTD_OK 0
 #define ZDTD_ERR_INVALID_ARGUMENT 1
@@ -176,6 +176,16 @@ size_t zdtd_chunk_cluster_build(const uint8_t *name, size_t name_length, int32_t
                                 int32_t min_y, int32_t max_x, int32_t max_y, uint8_t b_infinite,
                                 float pos_x, float pos_y, float pos_z, uint8_t *out,
                                 size_t out_capacity);
+
+/*
+ * Build a `NetPackageWorldInfo` body: the game mode, the level and game names `name`, the
+ * all-zero-guid form this build sends, no player list, zero ticks, `fixedSizeCC` false (a
+ * stock map loads its own splat files; true makes the client's terrain go grey), no first-time
+ * join, an empty hash table and a zero world-data size. Returns the bytes written, or 0 with
+ * the error text set when `out` is too small or `name` is NULL.
+ */
+size_t zdtd_world_info_build(const uint8_t *name, size_t name_length, uint8_t *out,
+                             size_t out_capacity);
 
 #ifdef __cplusplus
 }
