@@ -28,7 +28,7 @@ const packet = @import("litenet/packet.zig");
 
 /// Version of the exported surface. Bump whenever a signature, a status value
 /// or the ownership contract changes; include/zdtd.h states the same number.
-pub const abi_version: u32 = 8; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
+pub const abi_version: u32 = 9; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
 
 /// Status values returned by `zdtd_tick`. Must match the ZDTD_* constants in
 /// include/zdtd.h.
@@ -789,8 +789,110 @@ test "the connect accept echoes the numbers and carries the local peer id" {
     try std.testing.expect(std.mem.indexOf(u8, msg[0..msgl], "does not fit") != null);
 }
 
+/// The shape of one LiteNet datagram, which is what a receive loop reads before it looks at a
+/// payload: the property in the first byte, the peer's connection number in its high bits, and
+/// for a channeled packet its sequence, channel, fragment identity and where the user bytes
+/// start. `user_offset` and `user_length` are the payload's own span in the input.
+pub const PacketHeader = extern struct {
+    /// `PacketProperty`'s ordinal: 0 unreliable, 1 channeled, 2 ack, 5 connect request, ...
+    property: u8,
+    connection_number: u8,
+    sequence: u16,
+    channel: u8,
+    fragmented: u8,
+    fragment_id: u16,
+    fragment_part: u16,
+    fragment_total: u16,
+    /// Where the payload starts and how many bytes it holds; zero-length is a header-only packet.
+    user_offset: usize,
+    user_length: usize,
+};
+
+/// Read one datagram's header. Returns 1 and fills `out` when the bytes are a packet this build
+/// reads, or 0 with the error text set when they are short or a framing this build refuses
+/// (a merged or fragmented packet it cannot parse).
+pub export fn zdtd_packet_parse(
+    raw: ?[*]const u8,
+    length: usize,
+    out: ?*PacketHeader,
+) callconv(.c) i32 {
+    const target = out orelse {
+        LastError.set("zdtd_packet_parse: out is NULL", .{});
+        return 0;
+    };
+    const bytes = raw orelse {
+        LastError.set("zdtd_packet_parse: raw is NULL", .{});
+        return 0;
+    };
+    if (length < packet.header_size) {
+        LastError.set("zdtd_packet_parse: {d} byte(s) is shorter than a packet header", .{length});
+        return 0;
+    }
+    target.* = std.mem.zeroes(PacketHeader);
+    target.property = @intFromEnum(packet.propertyOf(bytes[0]));
+    target.connection_number = packet.connectionNumberOf(bytes[0]);
+    const info = packet.parseChanneled(bytes[0..length]) orelse {
+        // Not channeled: the property and connection number are all a caller routes on, and the
+        // payload is what follows the one header byte.
+        target.user_offset = packet.header_size;
+        target.user_length = length - packet.header_size;
+        LastError.clear();
+        return 1;
+    };
+    target.sequence = info.seq;
+    target.channel = info.channel_id;
+    target.fragmented = if (info.fragmented) 1 else 0;
+    target.fragment_id = info.frag_id;
+    target.fragment_part = info.frag_part;
+    target.fragment_total = info.frag_total;
+    target.user_offset = length - info.user.len;
+    target.user_length = info.user.len;
+    LastError.clear();
+    return 1;
+}
+
+test "a channeled packet's header names its channel, sequence and payload" {
+    var buf: [64]u8 = undefined;
+    const user = [_]u8{ 0xCA, 0xFE };
+    const packet_bytes = try packet.writeChanneled(&buf, 321, 1, 2, &user);
+    var header_out: PacketHeader = undefined;
+    try std.testing.expectEqual(@as(i32, 1), zdtd_packet_parse(packet_bytes.ptr, packet_bytes.len, &header_out));
+    try std.testing.expectEqual(@as(u8, @intFromEnum(packet.Property.channeled)), header_out.property);
+    try std.testing.expectEqual(@as(u8, 2), header_out.connection_number);
+    try std.testing.expectEqual(@as(u16, 321), header_out.sequence);
+    try std.testing.expectEqual(@as(u8, 1), header_out.channel);
+    try std.testing.expectEqual(@as(u8, 0), header_out.fragmented);
+    try std.testing.expectEqual(@as(usize, packet.channeled_header_size), header_out.user_offset);
+    try std.testing.expectEqual(@as(usize, user.len), header_out.user_length);
+    try std.testing.expectEqualSlices(u8, &user, packet_bytes[header_out.user_offset..][0..header_out.user_length]);
+}
+
+test "a non-channeled packet keeps its property and the payload after the one byte" {
+    var raw = [_]u8{ 0, 0x11, 0x22, 0x33 };
+    raw[0] = packet.makeByte0(.pong, 3);
+    var header_out: PacketHeader = undefined;
+    try std.testing.expectEqual(@as(i32, 1), zdtd_packet_parse(&raw, raw.len, &header_out));
+    try std.testing.expectEqual(@as(u8, @intFromEnum(packet.Property.pong)), header_out.property);
+    try std.testing.expectEqual(@as(u8, 3), header_out.connection_number);
+    try std.testing.expectEqual(@as(u8, 0), header_out.channel);
+    try std.testing.expectEqual(@as(usize, 1), header_out.user_offset);
+    try std.testing.expectEqual(@as(usize, 3), header_out.user_length);
+}
+
+test "a header-only packet and an empty one are told apart by length" {
+    var one = [_]u8{0};
+    one[0] = packet.makeByte0(.ping, 0);
+    var header_out: PacketHeader = undefined;
+    try std.testing.expectEqual(@as(i32, 1), zdtd_packet_parse(&one, one.len, &header_out));
+    try std.testing.expectEqual(@as(usize, 0), header_out.user_length);
+    try std.testing.expectEqual(@as(i32, 0), zdtd_packet_parse(&one, 0, &header_out));
+    var msg: [256]u8 = undefined;
+    const n = zdtd_last_error(&msg, msg.len);
+    try std.testing.expect(std.mem.indexOf(u8, msg[0..n], "shorter than a packet header") != null);
+}
+
 test "abi version is the value the header promises" {
-    try std.testing.expectEqual(@as(u32, 8), zdtd_abi_version());
+    try std.testing.expectEqual(@as(u32, 9), zdtd_abi_version());
 }
 
 test "a package name maps to the id the table advertises" {
