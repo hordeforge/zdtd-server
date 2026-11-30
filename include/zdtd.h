@@ -1,7 +1,7 @@
 /*
  * zdtd.h - C ABI for the embeddable zdtd simulation library (libzdtd).
  *
- * ABI version: 4 (ZDTD_ABI_VERSION). The value returned by
+ * ABI version: 5 (ZDTD_ABI_VERSION). The value returned by
  * zdtd_abi_version() must equal this macro; a mismatch means the header and
  * the archive were built from different sources and the caller must stop.
  *
@@ -54,7 +54,7 @@
 extern "C" {
 #endif
 
-#define ZDTD_ABI_VERSION 4u
+#define ZDTD_ABI_VERSION 5u
 
 #define ZDTD_OK 0
 #define ZDTD_ERR_INVALID_ARGUMENT 1
@@ -144,6 +144,27 @@ size_t zdtd_login_answer_build(uint8_t allowed, const uint8_t *data, size_t data
  */
 size_t zdtd_package_ids_build(uint8_t release_type, int32_t major, int32_t minor, int32_t build,
                               uint8_t *out, size_t out_capacity);
+
+/*
+ * One world spawn point, as `SpawnPointList` carries it. `active_in_game_mode` of -1 means
+ * every game mode, which is stock's default for world spawns.
+ */
+typedef struct zdtd_spawn_point {
+    float x;
+    float y;
+    float z;
+    float heading;
+    int32_t team;
+    int32_t active_in_game_mode;
+} zdtd_spawn_point;
+
+/*
+ * Build a `NetPackageWorldSpawnPoints` body: the list version, the count, then each point.
+ * Returns the bytes written, or 0 with the error text set when `out` is too small or `count`
+ * exceeds the 256 points one call takes.
+ */
+size_t zdtd_spawn_points_build(const zdtd_spawn_point *points, size_t count, uint8_t *out,
+                               size_t out_capacity);
 
 #ifdef __cplusplus
 }
