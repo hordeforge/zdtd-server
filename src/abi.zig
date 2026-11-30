@@ -21,6 +21,8 @@ const frame = @import("wire/frame.zig");
 const stock_frame = @import("wire/stock_frame.zig");
 const stock_ids = @import("wire/stock_ids.zig");
 const stock_login = @import("wire/stock_login.zig");
+const stock_motion = @import("wire/stock_motion.zig");
+const binary = @import("wire/binary.zig");
 const stock_loginanswer = @import("wire/stock_loginanswer.zig");
 const stock_entity = @import("wire/stock_entity.zig");
 const stock_world = @import("wire/stock_world.zig");
@@ -30,7 +32,7 @@ const udp = @import("litenet/udp_socket.zig");
 
 /// Version of the exported surface. Bump whenever a signature, a status value
 /// or the ownership contract changes; include/zdtd.h states the same number.
-pub const abi_version: u32 = 12; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
+pub const abi_version: u32 = 13; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
 
 /// Status values returned by `zdtd_tick`. Must match the ZDTD_* constants in
 /// include/zdtd.h.
@@ -496,6 +498,50 @@ pub export fn zdtd_login_parse(body: ?[*]const u8, length: usize, out: ?*Login) 
     target.discord_user_id = login.discord_user_id;
     LastError.clear();
     return @intFromEnum(Status.ok);
+}
+
+/// `NetPackageEntityPosAndRot`'s body, read out of the wire. `wire_length` is where the stock
+/// body ends: a quaternion rotation branch makes the length variable, and a peer may append
+/// trailing bytes, so a relay forwards `body[0..wire_length]`, never the raw slice.
+pub const Motion = extern struct {
+    entity_id: i32,
+    x: f32,
+    y: f32,
+    z: f32,
+    on_ground: u8,
+    wire_length: usize,
+};
+
+/// Read a `NetPackageEntityPosAndRot` body (NetPackageEntityTeleport rides the same wire).
+/// Returns 1 and fills `out`, or 0 with the error text set when the body is short or a
+/// coordinate is outside the world bound.
+pub export fn zdtd_entity_pos_and_rot_parse(
+    body: ?[*]const u8,
+    length: usize,
+    out: ?*Motion,
+) callconv(.c) i32 {
+    const target = out orelse {
+        LastError.set("zdtd_entity_pos_and_rot_parse: out is NULL", .{});
+        return 0;
+    };
+    const bytes = body orelse {
+        LastError.set("zdtd_entity_pos_and_rot_parse: body is NULL", .{});
+        return 0;
+    };
+    const motion = stock_motion.parsePosAndRotBody(bytes[0..length]) catch |err| {
+        LastError.set("zdtd_entity_pos_and_rot_parse: not a pos-and-rot body ({s})", .{@errorName(err)});
+        return 0;
+    };
+    target.* = .{
+        .entity_id = motion.entity_id,
+        .x = motion.x,
+        .y = motion.y,
+        .z = motion.z,
+        .on_ground = if (motion.on_ground) 1 else 0,
+        .wire_length = motion.wire_len,
+    };
+    LastError.clear();
+    return 1;
 }
 
 /// Build a `NetPackagePlayerLoginAnswer` body: allowed, the data string, and the null lobby
@@ -1125,6 +1171,40 @@ test "a built accept parses back with its four fields" {
     try std.testing.expectEqual(@as(i32, 0), zdtd_connect_accept_parse(&buf, an - 1, &accept));
 }
 
+test "a pos-and-rot body parses to its entity, position and ground flag" {
+    var buf: [64]u8 = undefined;
+    const body = try stock_motion.buildPosAndRotBody(&buf, 107, 12.5, 70.25, -3.75, 0, 90, 0, true);
+    var motion: Motion = undefined;
+    try std.testing.expectEqual(@as(i32, 1), zdtd_entity_pos_and_rot_parse(body.ptr, body.len, &motion));
+    try std.testing.expectEqual(@as(i32, 107), motion.entity_id);
+    try std.testing.expectEqual(@as(f32, 12.5), motion.x);
+    try std.testing.expectEqual(@as(f32, 70.25), motion.y);
+    try std.testing.expectEqual(@as(f32, -3.75), motion.z);
+    try std.testing.expectEqual(@as(u8, 1), motion.on_ground);
+    try std.testing.expectEqual(body.len, motion.wire_length);
+
+    // A quaternion body is longer; the parser reports where the body ends.
+    var q: [34]u8 = @splat(0);
+    std.mem.writeInt(i32, q[0..4], 11, .little);
+    std.mem.writeInt(u32, q[4..8], @bitCast(@as(f32, 1)), .little);
+    std.mem.writeInt(u32, q[8..12], @bitCast(@as(f32, 2)), .little);
+    std.mem.writeInt(u32, q[12..16], @bitCast(@as(f32, 3)), .little);
+    q[16] = 1; // quaternion branch
+    for (0..4) |part| {
+        const at = 17 + part * 4;
+        std.mem.writeInt(u32, q[at..][0..4], @bitCast(@as(f32, 0.5)), .little);
+    }
+    q[33] = 0; // not on the ground
+    try std.testing.expectEqual(@as(i32, 1), zdtd_entity_pos_and_rot_parse(&q, q.len, &motion));
+    try std.testing.expectEqual(@as(i32, 11), motion.entity_id);
+    try std.testing.expectEqual(@as(usize, 34), motion.wire_length);
+
+    try std.testing.expectEqual(@as(i32, 0), zdtd_entity_pos_and_rot_parse(body.ptr, 10, &motion));
+    var msg: [256]u8 = undefined;
+    const n = zdtd_last_error(&msg, msg.len);
+    try std.testing.expect(std.mem.indexOf(u8, msg[0..n], "not a pos-and-rot body") != null);
+}
+
 /// The shape of one LiteNet datagram, which is what a receive loop reads before it looks at a
 /// payload: the property in the first byte, the peer's connection number in its high bits, and
 /// for a channeled packet its sequence, channel, fragment identity and where the user bytes
@@ -1528,7 +1608,7 @@ test "a peer refuses a null handle and an oversized delivery" {
 }
 
 test "abi version is the value the header promises" {
-    try std.testing.expectEqual(@as(u32, 12), zdtd_abi_version());
+    try std.testing.expectEqual(@as(u32, 13), zdtd_abi_version());
 }
 
 test "a package name maps to the id the table advertises" {

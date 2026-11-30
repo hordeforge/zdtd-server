@@ -107,10 +107,38 @@ int main(void) {
     if (body_len != sizeof body_in || memcmp(body_out, body_in, body_len) != 0) {
         fprintf(stderr, "abi-smoke: the alloc decode read another body\n");
         zdtd_frame_bytes_free(body_out, body_len);
+
+    /* The motion parser: entityId | pos.x,y,z | q flag | euler x3 | onGround. */
+    uint8_t motion_body[30] = {0};
+    motion_body[0] = 0x6B; /* entity 107 */
+    zdtd_motion motion;
+    if (zdtd_entity_pos_and_rot_parse(motion_body, sizeof motion_body, &motion) != 1) {
+        zdtd_destroy(world);
+        return report_failure("zdtd_entity_pos_and_rot_parse");
+    }
+    if (motion.entity_id != 107) {
+        fprintf(stderr, "abi-smoke: the motion read entity %d\n", (int)motion.entity_id);
+        zdtd_destroy(world);
+        return 1;
+    }
         zdtd_destroy(world);
         return 1;
     }
     zdtd_frame_bytes_free(body_out, body_len);
+
+    /* The motion parser: entityId | pos.x,y,z | q flag | euler x3 | onGround. */
+    uint8_t motion_body[30] = {0};
+    motion_body[0] = 0x6B; /* entity 107 */
+    zdtd_motion motion;
+    if (zdtd_entity_pos_and_rot_parse(motion_body, sizeof motion_body, &motion) != 1) {
+        zdtd_destroy(world);
+        return report_failure("zdtd_entity_pos_and_rot_parse");
+    }
+    if (motion.entity_id != 107) {
+        fprintf(stderr, "abi-smoke: the motion read entity %d\n", (int)motion.entity_id);
+        zdtd_destroy(world);
+        return 1;
+    }
 
     zdtd_destroy(world);
     printf("abi-smoke: ok abi=%u ticks=3\n", (unsigned)version);
