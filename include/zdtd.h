@@ -1,7 +1,7 @@
 /*
  * zdtd.h - C ABI for the embeddable zdtd simulation library (libzdtd).
  *
- * ABI version: 8 (ZDTD_ABI_VERSION). The value returned by
+ * ABI version: 9 (ZDTD_ABI_VERSION). The value returned by
  * zdtd_abi_version() must equal this macro; a mismatch means the header and
  * the archive were built from different sources and the caller must stop.
  *
@@ -54,7 +54,7 @@
 extern "C" {
 #endif
 
-#define ZDTD_ABI_VERSION 8u
+#define ZDTD_ABI_VERSION 9u
 
 #define ZDTD_OK 0
 #define ZDTD_ERR_INVALID_ARGUMENT 1
@@ -211,6 +211,31 @@ int32_t zdtd_connect_request_parse(const uint8_t *raw, size_t length, zdtd_conne
 size_t zdtd_connect_accept_build(uint8_t connection_number, int64_t connection_time,
                                  uint8_t connect_num, int32_t local_peer_id, uint8_t *out,
                                  size_t out_capacity);
+
+/*
+ * One datagram's shape, which is what a receive loop reads before it looks at a payload: the
+ * property in the first byte (`PacketProperty`'s ordinal), the peer's connection number in its
+ * high bits, and for a channeled packet its sequence, channel, fragment identity and where the
+ * user bytes start.
+ */
+typedef struct zdtd_packet_header {
+    uint8_t property;
+    uint8_t connection_number;
+    uint16_t sequence;
+    uint8_t channel;
+    uint8_t fragmented;
+    uint16_t fragment_id;
+    uint16_t fragment_part;
+    uint16_t fragment_total;
+    size_t user_offset;
+    size_t user_length;
+} zdtd_packet_header;
+
+/*
+ * Read one datagram's header. Returns 1 and fills `out`, or 0 with the error text set when the
+ * bytes are shorter than a header or carry a framing this build refuses.
+ */
+int32_t zdtd_packet_parse(const uint8_t *raw, size_t length, zdtd_packet_header *out);
 
 #ifdef __cplusplus
 }
