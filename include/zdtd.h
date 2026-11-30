@@ -1,7 +1,7 @@
 /*
  * zdtd.h - C ABI for the embeddable zdtd simulation library (libzdtd).
  *
- * ABI version: 2 (ZDTD_ABI_VERSION). The value returned by
+ * ABI version: 3 (ZDTD_ABI_VERSION). The value returned by
  * zdtd_abi_version() must equal this macro; a mismatch means the header and
  * the archive were built from different sources and the caller must stop.
  *
@@ -54,7 +54,7 @@
 extern "C" {
 #endif
 
-#define ZDTD_ABI_VERSION 2u
+#define ZDTD_ABI_VERSION 3u
 
 #define ZDTD_OK 0
 #define ZDTD_ERR_INVALID_ARGUMENT 1
@@ -102,6 +102,39 @@ size_t zdtd_frame_encode(const char *name, size_t name_length, const uint8_t *bo
 size_t zdtd_frame_decode(const uint8_t *data, size_t length, char *name_out,
                          size_t name_capacity, size_t *name_length_out,
                          uint8_t *body_out, size_t body_capacity);
+
+/*
+ * `NetPackagePlayerLogin`'s body read into fixed buffers. This struct is part of the ABI:
+ * the fields are in this order, the char arrays are NUL-terminated when the value fits, and
+ * each length field is authoritative over its array. `name` is the raw name stock sends; the
+ * caller owns sanitizing it.
+ */
+#define ZDTD_LOGIN_NAME_MAX 64
+#define ZDTD_LOGIN_VERSION_MAX 24
+
+typedef struct zdtd_login {
+    char name[ZDTD_LOGIN_NAME_MAX];
+    size_t name_length;
+    char version[ZDTD_LOGIN_VERSION_MAX];
+    size_t version_length;
+    char comp_version[ZDTD_LOGIN_VERSION_MAX];
+    size_t comp_version_length;
+    uint64_t discord_user_id;
+} zdtd_login;
+
+/*
+ * Parse one login body. Returns ZDTD_OK and fills `out`, or ZDTD_ERR_INVALID_ARGUMENT with
+ * the error text set when the body is short or malformed.
+ */
+int32_t zdtd_login_parse(const uint8_t *body, size_t length, zdtd_login *out);
+
+/*
+ * Build a `NetPackagePlayerLoginAnswer` body: the allowed flag, the data string, and the null
+ * lobby and identity pairs a headless EAC-off server sends. Returns the bytes written, or 0
+ * with the error text set when `out` is too small. `data` may be NULL when `data_length` is 0.
+ */
+size_t zdtd_login_answer_build(uint8_t allowed, const uint8_t *data, size_t data_length,
+                               uint8_t *out, size_t out_capacity);
 
 #ifdef __cplusplus
 }

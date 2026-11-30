@@ -20,10 +20,12 @@ const ecs = @import("ecs/root.zig");
 const frame = @import("wire/frame.zig");
 const stock_frame = @import("wire/stock_frame.zig");
 const stock_ids = @import("wire/stock_ids.zig");
+const stock_login = @import("wire/stock_login.zig");
+const stock_loginanswer = @import("wire/stock_loginanswer.zig");
 
 /// Version of the exported surface. Bump whenever a signature, a status value
 /// or the ownership contract changes; include/zdtd.h states the same number.
-pub const abi_version: u32 = 2; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
+pub const abi_version: u32 = 3; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
 
 /// Status values returned by `zdtd_tick`. Must match the ZDTD_* constants in
 /// include/zdtd.h.
@@ -255,8 +257,131 @@ pub export fn zdtd_frame_decode(
     return pkg.body.len;
 }
 
+/// `NetPackagePlayerLogin`'s body, read into fixed buffers. The struct is part of the ABI:
+/// fields are in this order, `usize` and `u64` are native-width, and the two char arrays are
+/// NUL-terminated when the value fits (the length field is authoritative).
+pub const Login = extern struct {
+    name: [64]u8,
+    name_length: usize,
+    version: [24]u8,
+    version_length: usize,
+    comp_version: [24]u8,
+    comp_version_length: usize,
+    discord_user_id: u64,
+};
+
+/// Parse a stock client's login body. Returns ZDTD_OK and fills `out`, or
+/// ZDTD_ERR_INVALID_ARGUMENT with the error text when the body is short or malformed.
+/// The name is the raw (unsanitized) name stock sends; the caller owns sanitizing it.
+pub export fn zdtd_login_parse(body: ?[*]const u8, length: usize, out: ?*Login) callconv(.c) i32 {
+    const target = out orelse {
+        LastError.set("zdtd_login_parse: out is NULL", .{});
+        return @intFromEnum(Status.invalid_argument);
+    };
+    const bytes = body orelse {
+        LastError.set("zdtd_login_parse: body is NULL", .{});
+        return @intFromEnum(Status.invalid_argument);
+    };
+    var name_buf: [64]u8 = undefined;
+    const login = stock_login.parsePlayerLogin(bytes[0..length], &name_buf) catch |err| {
+        LastError.set("zdtd_login_parse: {s}", .{@errorName(err)});
+        return @intFromEnum(Status.invalid_argument);
+    };
+    target.* = std.mem.zeroes(Login);
+    const name = login.name[0..@min(login.name.len, target.name.len - 1)];
+    @memcpy(target.name[0..name.len], name);
+    target.name_length = name.len;
+    const version = login.version();
+    @memcpy(target.version[0..version.len], version);
+    target.version_length = version.len;
+    const comp = login.compVersion();
+    @memcpy(target.comp_version[0..comp.len], comp);
+    target.comp_version_length = comp.len;
+    target.discord_user_id = login.discord_user_id;
+    LastError.clear();
+    return @intFromEnum(Status.ok);
+}
+
+/// Build a `NetPackagePlayerLoginAnswer` body: allowed, the data string, and the null lobby
+/// and identity pairs zdtd sends (it runs no platform lobby). Returns the bytes written, or 0
+/// with the error text set when the output is too small.
+pub export fn zdtd_login_answer_build(
+    allowed: u8,
+    data: ?[*]const u8,
+    data_length: usize,
+    out: ?[*]u8,
+    out_capacity: usize,
+) callconv(.c) usize {
+    const target = out orelse {
+        LastError.set("zdtd_login_answer_build: out is NULL", .{});
+        return 0;
+    };
+    const body_bytes: []const u8 = if (data) |d| d[0..data_length] else &[_]u8{};
+    const built = stock_loginanswer.buildLoginAnswerBody(target[0..out_capacity], allowed != 0, body_bytes) catch {
+        LastError.set("zdtd_login_answer_build: a body for {d} data byte(s) does not fit {d}", .{ data_length, out_capacity });
+        return 0;
+    };
+    LastError.clear();
+    return built.len;
+}
+
+test "a login body parses back with its name, versions and discord id" {
+    // The field order is the spec: name | native user | token | cross user | token | version |
+    // compVersion | discord id. Strings carry .NET's 7-bit length prefix, and an absent
+    // platform identity is one zero byte.
+    var buf: [256]u8 = undefined;
+    var w = std.Io.Writer.fixed(&buf);
+    const name = "Survivor";
+    w.writeByte(@intCast(name.len)) catch unreachable;
+    w.writeAll(name) catch unreachable;
+    w.writeAll(&[_]u8{0}) catch unreachable; // native identity: null
+    w.writeAll(&[_]u8{0}) catch unreachable; // native token: empty string
+    w.writeAll(&[_]u8{0}) catch unreachable; // crossplatform identity: null
+    w.writeAll(&[_]u8{0}) catch unreachable; // cross token: empty string
+    for ([_][]const u8{ "V 3.3.0", "V.3.30.18" }) |text| {
+        w.writeByte(@intCast(text.len)) catch unreachable;
+        w.writeAll(text) catch unreachable;
+    }
+    w.writeAll(&[_]u8{ 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88 }) catch unreachable;
+    const body = w.buffered();
+
+    var login: Login = undefined;
+    try std.testing.expectEqual(@intFromEnum(Status.ok), zdtd_login_parse(body.ptr, body.len, &login));
+    try std.testing.expectEqualStrings(name, login.name[0..login.name_length]);
+    try std.testing.expectEqualStrings("V 3.3.0", login.version[0..login.version_length]);
+    try std.testing.expectEqualStrings("V.3.30.18", login.comp_version[0..login.comp_version_length]);
+    try std.testing.expectEqual(@as(u64, 0x8877665544332211), login.discord_user_id);
+}
+
+test "a login answer body carries the flag and the data string" {
+    var buf: [128]u8 = undefined;
+    const data = "welcome";
+    const n = zdtd_login_answer_build(1, data.ptr, data.len, &buf, buf.len);
+    try std.testing.expect(n > data.len);
+    try std.testing.expectEqual(@as(u8, 1), buf[0]);
+    // The data string is one 7-bit length byte then its bytes.
+    try std.testing.expectEqual(@as(u8, data.len), buf[1]);
+    try std.testing.expectEqualStrings(data, buf[2 .. 2 + data.len]);
+    // The lobby and both identity pairs are null: the null identity is one zero byte.
+    try std.testing.expectEqual(@as(u8, 0), buf[n - 1]);
+
+    try std.testing.expectEqual(@as(usize, 0), zdtd_login_answer_build(1, data.ptr, data.len, &buf, 4));
+    var msg: [256]u8 = undefined;
+    const msg_len = zdtd_last_error(&msg, msg.len);
+    try std.testing.expect(std.mem.indexOf(u8, msg[0..msg_len], "does not fit") != null);
+}
+
+test "a short login body is refused by name" {
+    const short = [_]u8{ 0, 0 };
+    var login: Login = undefined;
+    try std.testing.expectEqual(@intFromEnum(Status.invalid_argument), zdtd_login_parse(&short, short.len, &login));
+    var msg: [256]u8 = undefined;
+    const n = zdtd_last_error(&msg, msg.len);
+    try std.testing.expect(std.mem.startsWith(u8, msg[0..n], "zdtd_login_parse:"));
+}
+
 test "abi version is the value the header promises" {
-    try std.testing.expectEqual(@as(u32, 2), zdtd_abi_version());
+    try std.testing.expectEqual(@as(u32, 3), zdtd_abi_version());
 }
 
 test "a package name maps to the id the table advertises" {
