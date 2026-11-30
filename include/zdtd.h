@@ -1,7 +1,7 @@
 /*
  * zdtd.h - C ABI for the embeddable zdtd simulation library (libzdtd).
  *
- * ABI version: 14 (ZDTD_ABI_VERSION). The value returned by
+ * ABI version: 15 (ZDTD_ABI_VERSION). The value returned by
  * zdtd_abi_version() must equal this macro; a mismatch means the header and
  * the archive were built from different sources and the caller must stop.
  *
@@ -54,7 +54,7 @@
 extern "C" {
 #endif
 
-#define ZDTD_ABI_VERSION 14u
+#define ZDTD_ABI_VERSION 15u
 
 #define ZDTD_OK 0
 #define ZDTD_ERR_INVALID_ARGUMENT 1
@@ -327,6 +327,21 @@ typedef struct zdtd_spawn_head {
  * set when the body is short.
  */
 int32_t zdtd_entity_spawn_parse(const uint8_t *body, size_t length, zdtd_spawn_head *out);
+
+/*
+ * The head of a NetPackagePlayerId body: the player's entity id and team, the first two fields
+ * of the package's write order. The player-data blob behind them is not read.
+ */
+typedef struct zdtd_player_id {
+    int32_t entity_id;
+    int16_t team;
+} zdtd_player_id;
+
+/*
+ * Read a NetPackagePlayerId body's head. Returns 1 and fills `out`, or 0 with the error text
+ * set when the body is short.
+ */
+int32_t zdtd_player_id_parse(const uint8_t *body, size_t length, zdtd_player_id *out);
 
 /*
  * The reliability engine, for a host that owns the socket (decision 0053): sequences, acks,
