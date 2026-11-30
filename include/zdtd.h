@@ -1,7 +1,7 @@
 /*
  * zdtd.h - C ABI for the embeddable zdtd simulation library (libzdtd).
  *
- * ABI version: 7 (ZDTD_ABI_VERSION). The value returned by
+ * ABI version: 8 (ZDTD_ABI_VERSION). The value returned by
  * zdtd_abi_version() must equal this macro; a mismatch means the header and
  * the archive were built from different sources and the caller must stop.
  *
@@ -54,7 +54,7 @@
 extern "C" {
 #endif
 
-#define ZDTD_ABI_VERSION 7u
+#define ZDTD_ABI_VERSION 8u
 
 #define ZDTD_OK 0
 #define ZDTD_ERR_INVALID_ARGUMENT 1
@@ -186,6 +186,31 @@ size_t zdtd_chunk_cluster_build(const uint8_t *name, size_t name_length, int32_t
  */
 size_t zdtd_world_info_build(const uint8_t *name, size_t name_length, uint8_t *out,
                              size_t out_capacity);
+
+/*
+ * A LiteNet connect request's fixed part. `data_length` counts the bytes after the target
+ * address, which is where the connect key and the peer's payload live.
+ */
+typedef struct zdtd_connect_request {
+    int64_t connection_time;
+    uint8_t connection_number;
+    int32_t peer_id;
+    size_t data_length;
+} zdtd_connect_request;
+
+/*
+ * Parse the first packet a client sends. Returns 1 and fills `out`, or 0 with the error text
+ * set: not a connect request, another protocol id, or a truncated packet.
+ */
+int32_t zdtd_connect_request_parse(const uint8_t *raw, size_t length, zdtd_connect_request *out);
+
+/*
+ * Build the accept a server answers a connect request with. Returns the bytes written, or 0
+ * with the error text set when `out` is too small.
+ */
+size_t zdtd_connect_accept_build(uint8_t connection_number, int64_t connection_time,
+                                 uint8_t connect_num, int32_t local_peer_id, uint8_t *out,
+                                 size_t out_capacity);
 
 #ifdef __cplusplus
 }

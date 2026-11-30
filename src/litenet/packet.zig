@@ -150,8 +150,24 @@ pub fn connectKeyMatches(data: []const u8, server_password: []const u8) bool {
 }
 
 pub fn writeConnectAccept(buf: []u8, connect_time: i64, connect_num: u8, local_peer_id: i32) ![]u8 {
+    // The server's own path uses one number for both slots, which is what the stock client
+    // echoes. A caller that has the peer's connection number and the accept's own number as
+    // different values (an embedding does) uses writeConnectAcceptParts.
+    return writeConnectAcceptParts(buf, connect_time, connect_num, connect_num, local_peer_id);
+}
+
+/// The accept with both slots named separately: `connection_number` rides byte0's high bits
+/// and `connect_num` sits at offset 9. They are different fields in LiteNetLib, and only the
+/// server's own path happens to use one value for both.
+pub fn writeConnectAcceptParts(
+    buf: []u8,
+    connect_time: i64,
+    connection_number: u8,
+    connect_num: u8,
+    local_peer_id: i32,
+) ![]u8 {
     if (buf.len < connect_accept_size) return error.Overflow;
-    buf[0] = makeByte0(.connect_accept, connect_num);
+    buf[0] = makeByte0(.connect_accept, connection_number);
     std.mem.writeInt(i64, buf[header_size..][0..8], connect_time, .little);
     buf[9] = connect_num;
     buf[10] = 0; // not reused
