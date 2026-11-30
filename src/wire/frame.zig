@@ -15,7 +15,7 @@ const inflate_cap: usize = 512 * 1024;
 /// Expansion ceiling per envelope. Without it a ~1.3 KiB datagram can force a
 /// full 512 KiB inflate plus a package-stream scan, ~400x amplification per
 /// packet. Stock package streams compress nowhere near this ratio.
-const max_inflate_ratio: usize = 64;
+pub const max_inflate_ratio: usize = 64;
 
 /// Per-context parse state: the inflate scratch plus its nesting depth, so
 /// Package.body slices from one owner's parse stay valid until that SAME
@@ -53,14 +53,12 @@ pub fn buildChallenge(out: *[challenge_size]u8, guid: [16]u8) void {
     @memcpy(out.*[1..17], &guid);
 }
 
-/// Inflate stock C2S compressed payload into `st.storage`. Header-sniff picks
-/// the container so the common case decompresses in one pass; the others stay
-/// as fallback.
-fn inflatePayload(st: *ParseState, src: []const u8) ?[]const u8 {
-    // Nested parse (depth > 1) would overwrite st.storage while an outer
-    // Package.body still aliases it. Fail closed; same as corrupt deflate.
-    if (st.depth > 1) return null;
-
+/// Inflate stock C2S compressed payload into `scratch`. Header-sniff picks the
+/// container so the common case decompresses in one pass; the others stay as
+/// fallback. The caller owns the scratch, so a body larger than `inflate_cap`
+/// (the block id mapping is ~953 KB) only needs a larger slice, not a second
+/// decompressor.
+fn inflateInto(scratch: []u8, src: []const u8) ?[]const u8 {
     const first: flate.Container = if (src.len >= 2 and src[0] == 0x1f and src[1] == 0x8b)
         .gzip
     else if (src.len >= 2 and src[0] & 0x0f == 8 and (@as(u16, src[0]) << 8 | src[1]) % 31 == 0)
@@ -76,14 +74,14 @@ fn inflatePayload(st: *ParseState, src: []const u8) ?[]const u8 {
         &.{ .raw, .zlib, .gzip }
     else
         &.{first};
-    const cap = @min(inflate_cap, src.len *| max_inflate_ratio);
+    const cap = @min(scratch.len, src.len *| max_inflate_ratio);
     for (containers) |container| {
         var in: std.Io.Reader = .fixed(src);
-        var out: std.Io.Writer = .fixed(st.storage[0..cap]);
+        var out: std.Io.Writer = .fixed(scratch[0..cap]);
         var dec: flate.Decompress = .init(&in, container, &.{});
         const n = dec.reader.streamRemaining(&out) catch continue;
         if (n == 0) continue;
-        return st.storage[0..n];
+        return scratch[0..n];
     }
     return null;
 }
@@ -119,7 +117,22 @@ fn parsePackageStream(payload: []const u8, count: u16, out: []Package) usize {
 pub fn parseChannelPayload(st: *ParseState, data: []const u8, out: []Package) usize {
     st.depth +%= 1;
     defer st.depth -%= 1;
+    // Nested parse through one context would overwrite st.storage while an
+    // outer Package.body still aliases it. A nested compressed envelope fails
+    // closed; an uncompressed one needs no scratch and has always been read.
+    return parseChannelPayloadShared(st.storage[0..], st.depth > 1, data, out);
+}
 
+/// Parse one envelope with an inflate scratch the caller owns. This is the path
+/// for a compressed body larger than `inflate_cap`; the returned bodies alias
+/// `scratch` until the caller's next parse. Same wire layout and inflate flag as
+/// `parseChannelPayload` (RE protocol-frames.md; the client picks the inflate
+/// path off the per-envelope `compressed` byte, asm.il 792605).
+pub fn parseChannelPayloadInto(scratch: []u8, data: []const u8, out: []Package) usize {
+    return parseChannelPayloadShared(scratch, false, data, out);
+}
+
+fn parseChannelPayloadShared(scratch: []u8, nested: bool, data: []const u8, out: []Package) usize {
     if (data.len < 9) return 0;
     var o: usize = 1; // skip channel
     const payload_size: i32 = std.mem.readInt(i32, data[o..][0..4], .little);
@@ -138,7 +151,8 @@ pub fn parseChannelPayload(st: *ParseState, data: []const u8, out: []Package) us
 
     const raw = data[o .. o + ps];
     const stream: []const u8 = if (compressed != 0) blk: {
-        const inflated = inflatePayload(st, raw) orelse return 0;
+        if (nested) return 0;
+        const inflated = inflateInto(scratch, raw) orelse return 0;
         break :blk inflated;
     } else raw;
 

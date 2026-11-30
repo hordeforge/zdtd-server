@@ -30,7 +30,7 @@ const udp = @import("litenet/udp_socket.zig");
 
 /// Version of the exported surface. Bump whenever a signature, a status value
 /// or the ownership contract changes; include/zdtd.h states the same number.
-pub const abi_version: u32 = 11; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
+pub const abi_version: u32 = 12; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
 
 /// Status values returned by `zdtd_tick`. Must match the ZDTD_* constants in
 /// include/zdtd.h.
@@ -260,6 +260,155 @@ pub export fn zdtd_frame_decode(
     @memcpy(body_target[0..pkg.body.len], pkg.body);
     LastError.clear();
     return pkg.body.len;
+}
+
+/// Decode one envelope whose body may be larger than the plain decoder's scratch. A deflated
+/// body inflates to more than it arrived as, and the block id mapping that opens a join is
+/// ~953 KB from a ~260 KB envelope, which the fixed 512 KiB scratch refuses. The body is copied
+/// into an allocation the caller owns; release it with zdtd_frame_bytes_free. Returns 1 on
+/// success, or 0 with the error text set. The name buffer is the same fixed size the plain call
+/// takes.
+pub export fn zdtd_frame_decode_alloc(
+    data: ?[*]const u8,
+    length: usize,
+    name_out: ?[*]u8,
+    name_capacity: usize,
+    name_length_out: ?*usize,
+    body_out: ?*?[*]u8,
+    body_length_out: ?*usize,
+) callconv(.c) i32 {
+    const bytes_in = data orelse {
+        LastError.set("zdtd_frame_decode_alloc: data is NULL", .{});
+        return 0;
+    };
+    const name_target = name_out orelse {
+        LastError.set("zdtd_frame_decode_alloc: name_out is NULL", .{});
+        return 0;
+    };
+    const body_target = body_out orelse {
+        LastError.set("zdtd_frame_decode_alloc: body_out is NULL", .{});
+        return 0;
+    };
+    const body_len_out = body_length_out orelse {
+        LastError.set("zdtd_frame_decode_alloc: body_length_out is NULL", .{});
+        return 0;
+    };
+    const allocator = std.heap.page_allocator;
+    const cap = @min(@as(usize, 4) << 20, length *| frame.max_inflate_ratio);
+    const scratch = allocator.alloc(u8, @max(cap, 1)) catch {
+        LastError.set("zdtd_frame_decode_alloc: out of memory for {d} byte(s)", .{cap});
+        return 0;
+    };
+    defer allocator.free(scratch);
+
+    var packages: [1]frame.Package = undefined;
+    const count = frame.parseChannelPayloadInto(scratch, bytes_in[0..length], &packages);
+    if (count == 0) {
+        LastError.set(
+            "zdtd_frame_decode_alloc: the envelope carries no package this build reads",
+            .{},
+        );
+        return 0;
+    }
+    const pkg = packages[0];
+    if (pkg.id >= stock_ids.default_mappings.len) {
+        LastError.set(
+            "zdtd_frame_decode_alloc: package id {d} is outside the advertised table",
+            .{pkg.id},
+        );
+        return 0;
+    }
+    const pkg_name = stock_ids.default_mappings[pkg.id];
+    if (pkg_name.len + 1 > name_capacity) {
+        LastError.set(
+            "zdtd_frame_decode_alloc: '{s}' needs {d} name byte(s), the buffer holds {d}",
+            .{ pkg_name, pkg_name.len + 1, name_capacity },
+        );
+        return 0;
+    }
+    @memcpy(name_target[0..pkg_name.len], pkg_name);
+    name_target[pkg_name.len] = 0;
+    if (name_length_out) |n| n.* = pkg_name.len;
+    body_len_out.* = pkg.body.len;
+    if (pkg.body.len == 0) {
+        body_target.* = null;
+    } else {
+        const copy = allocator.alloc(u8, pkg.body.len) catch {
+            LastError.set(
+                "zdtd_frame_decode_alloc: out of memory for the {d}-byte body",
+                .{pkg.body.len},
+            );
+            return 0;
+        };
+        @memcpy(copy, pkg.body);
+        body_target.* = copy.ptr;
+    }
+    LastError.clear();
+    return 1;
+}
+
+/// Release a body returned by zdtd_frame_decode_alloc. A NULL pointer or a zero length is
+/// ignored, so a caller may free whatever the decode left behind.
+pub export fn zdtd_frame_bytes_free(bytes: ?[*]u8, length: usize) callconv(.c) void {
+    const p = bytes orelse return;
+    if (length == 0) return;
+    std.heap.page_allocator.free(p[0..length]);
+}
+
+test "a compressed body larger than the plain scratch decodes through the alloc call" {
+    const id = stock_ids.idOf("NetPackageIdMapping").?;
+    const body_len = 600 * 1024;
+    const body = try std.testing.allocator.alloc(u8, body_len);
+    defer std.testing.allocator.free(body);
+    // Incompressible-ish bytes keep the stream near its raw size, so the ratio guard is not
+    // what this test exercises; the size above the plain scratch is.
+    var seed: u32 = 0x12345678;
+    for (body) |*byte| {
+        seed = seed *% 1664525 +% 1013904223;
+        byte.* = @truncate(seed >> 24);
+    }
+    const frame_buf = try std.testing.allocator.alloc(u8, body_len + 4096);
+    defer std.testing.allocator.free(frame_buf);
+
+    var window: [frame.DeflateFramer.window_len]u8 = undefined;
+    var framer: frame.DeflateFramer = undefined;
+    try framer.begin(frame_buf, &window, 1, id, body.len);
+    try framer.writer().writeAll(body);
+    const framed = try framer.finish();
+
+    // The plain call cannot hold the inflated body and says so; the alloc call reads it.
+    var small: [16]u8 = undefined;
+    var tiny: [1024]u8 = undefined;
+    var name_len: usize = 0;
+    try std.testing.expectEqual(@as(usize, 0), zdtd_frame_decode(
+        framed.ptr,
+        framed.len,
+        &small,
+        small.len,
+        &name_len,
+        &tiny,
+        tiny.len,
+    ));
+
+    var name_buf: [64]u8 = undefined;
+    var body_ptr: ?[*]u8 = null;
+    var body_read: usize = 0;
+    const ok = zdtd_frame_decode_alloc(
+        framed.ptr,
+        framed.len,
+        &name_buf,
+        name_buf.len,
+        &name_len,
+        &body_ptr,
+        &body_read,
+    );
+    try std.testing.expectEqual(@as(i32, 1), ok);
+    try std.testing.expectEqualStrings("NetPackageIdMapping", name_buf[0..name_len]);
+    try std.testing.expectEqual(body_len, body_read);
+    const read = body_ptr.?[0..body_read];
+    try std.testing.expectEqualSlices(u8, body, read);
+    zdtd_frame_bytes_free(body_ptr, body_read);
+    zdtd_frame_bytes_free(null, 0);
 }
 
 /// `NetPackagePlayerLogin`'s body, read into fixed buffers. The struct is part of the ABI:
@@ -1337,7 +1486,7 @@ test "a peer refuses a null handle and an oversized delivery" {
 }
 
 test "abi version is the value the header promises" {
-    try std.testing.expectEqual(@as(u32, 11), zdtd_abi_version());
+    try std.testing.expectEqual(@as(u32, 12), zdtd_abi_version());
 }
 
 test "a package name maps to the id the table advertises" {
