@@ -6,6 +6,7 @@
 
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "zdtd.h"
 
@@ -83,6 +84,33 @@ int main(void) {
         zdtd_destroy(world);
         return 1;
     }
+
+    /* The large-body decode: frame a package, read it through the allocating call and free
+     * the body, so the symbol pair is linked and its ownership contract is exercised. */
+    uint8_t body_in[5] = {1, 2, 3, 4, 5};
+    uint8_t framed[64];
+    size_t framed_len = zdtd_frame_encode("NetPackageChunk", strlen("NetPackageChunk"), body_in,
+                                          sizeof body_in, framed, sizeof framed);
+    if (framed_len == 0) {
+        zdtd_destroy(world);
+        return report_failure("zdtd_frame_encode");
+    }
+    char name[64];
+    size_t name_len = 0;
+    uint8_t *body_out = NULL;
+    size_t body_len = 0;
+    if (zdtd_frame_decode_alloc(framed, framed_len, name, sizeof name, &name_len, &body_out,
+                                &body_len) != 1) {
+        zdtd_destroy(world);
+        return report_failure("zdtd_frame_decode_alloc");
+    }
+    if (body_len != sizeof body_in || memcmp(body_out, body_in, body_len) != 0) {
+        fprintf(stderr, "abi-smoke: the alloc decode read another body\n");
+        zdtd_frame_bytes_free(body_out, body_len);
+        zdtd_destroy(world);
+        return 1;
+    }
+    zdtd_frame_bytes_free(body_out, body_len);
 
     zdtd_destroy(world);
     printf("abi-smoke: ok abi=%u ticks=3\n", (unsigned)version);

@@ -1,7 +1,7 @@
 /*
  * zdtd.h - C ABI for the embeddable zdtd simulation library (libzdtd).
  *
- * ABI version: 11 (ZDTD_ABI_VERSION). The value returned by
+ * ABI version: 12 (ZDTD_ABI_VERSION). The value returned by
  * zdtd_abi_version() must equal this macro; a mismatch means the header and
  * the archive were built from different sources and the caller must stop.
  *
@@ -54,7 +54,7 @@
 extern "C" {
 #endif
 
-#define ZDTD_ABI_VERSION 11u
+#define ZDTD_ABI_VERSION 12u
 
 #define ZDTD_OK 0
 #define ZDTD_ERR_INVALID_ARGUMENT 1
@@ -102,6 +102,24 @@ size_t zdtd_frame_encode(const char *name, size_t name_length, const uint8_t *bo
 size_t zdtd_frame_decode(const uint8_t *data, size_t length, char *name_out,
                          size_t name_capacity, size_t *name_length_out,
                          uint8_t *body_out, size_t body_capacity);
+
+/*
+ * Decode one envelope whose body may be larger than the plain decoder's scratch. A deflated
+ * body inflates to more than it arrived as: the block id mapping that opens a join is about
+ * 953 KB from a 260 KB envelope, and the plain call's 512 KiB scratch refuses it. The body is
+ * copied into an allocation the caller owns; release it with zdtd_frame_bytes_free. Returns 1
+ * on success, or 0 with the error text set. `name_out` is the same fixed size the plain call
+ * takes.
+ */
+int32_t zdtd_frame_decode_alloc(const uint8_t *data, size_t length, char *name_out,
+                                size_t name_capacity, size_t *name_length_out,
+                                uint8_t **body_out, size_t *body_length_out);
+
+/*
+ * Release a body returned by zdtd_frame_decode_alloc. A NULL pointer or a zero length is
+ * ignored.
+ */
+void zdtd_frame_bytes_free(uint8_t *bytes, size_t length);
 
 /*
  * `NetPackagePlayerLogin`'s body read into fixed buffers. This struct is part of the ABI:
