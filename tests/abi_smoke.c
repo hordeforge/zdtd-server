@@ -137,6 +137,22 @@ int main(void) {
         zdtd_destroy(world);
         return 1;
     }
+
+    /* The player id head: entityId i32 | team i16, then the player-data blob. */
+    uint8_t player_id[6] = {0};
+    player_id[0] = 0x78; /* entity 120 */
+    player_id[4] = 1;    /* team 1 */
+    zdtd_player_id player;
+    if (zdtd_player_id_parse(player_id, sizeof player_id, &player) != 1) {
+        zdtd_destroy(world);
+        return report_failure("zdtd_player_id_parse");
+    }
+    if (player.entity_id != 120 || player.team != 1) {
+        fprintf(stderr, "abi-smoke: the player id reads entity %d team %d\n",
+                (int)player.entity_id, (int)player.team);
+        zdtd_destroy(world);
+        return 1;
+    }
         zdtd_destroy(world);
         return 1;
     }
@@ -168,6 +184,22 @@ int main(void) {
     if (head.entity_id != 122 || head.file_version != 36) {
         fprintf(stderr, "abi-smoke: the spawn head reads entity %d version %u\n",
                 (int)head.entity_id, (unsigned)head.file_version);
+        zdtd_destroy(world);
+        return 1;
+    }
+
+    /* The player id head: entityId i32 | team i16, then the player-data blob. */
+    uint8_t player_id[6] = {0};
+    player_id[0] = 0x78; /* entity 120 */
+    player_id[4] = 1;    /* team 1 */
+    zdtd_player_id player;
+    if (zdtd_player_id_parse(player_id, sizeof player_id, &player) != 1) {
+        zdtd_destroy(world);
+        return report_failure("zdtd_player_id_parse");
+    }
+    if (player.entity_id != 120 || player.team != 1) {
+        fprintf(stderr, "abi-smoke: the player id reads entity %d team %d\n",
+                (int)player.entity_id, (int)player.team);
         zdtd_destroy(world);
         return 1;
     }
