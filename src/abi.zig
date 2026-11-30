@@ -27,7 +27,7 @@ const stock_world = @import("wire/stock_world.zig");
 
 /// Version of the exported surface. Bump whenever a signature, a status value
 /// or the ownership contract changes; include/zdtd.h states the same number.
-pub const abi_version: u32 = 6; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
+pub const abi_version: u32 = 7; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
 
 /// Status values returned by `zdtd_tick`. Must match the ZDTD_* constants in
 /// include/zdtd.h.
@@ -600,8 +600,74 @@ test "the chunk cluster body carries its name, bounds, flag and position" {
     try std.testing.expect(std.mem.indexOf(u8, msg[0..msg_len], "does not fit") != null);
 }
 
+/// Build a `NetPackageWorldInfo` body: the game mode, the level and game names `name`, the
+/// all-zero-guid form this build sends, no player list, zero ticks, a fixed-size flag of false
+/// (a stock map loads its own splat files), no first-time join, an empty hash table and a zero
+/// world-data size. Returns the bytes written, or 0 with the error text set when `out` is too
+/// small or `name` is NULL.
+pub export fn zdtd_world_info_build(
+    name: ?[*]const u8,
+    name_length: usize,
+    out: ?[*]u8,
+    out_capacity: usize,
+) callconv(.c) usize {
+    const target = out orelse {
+        LastError.set("zdtd_world_info_build: out is NULL", .{});
+        return 0;
+    };
+    const name_bytes = name orelse {
+        LastError.set("zdtd_world_info_build: name is NULL", .{});
+        return 0;
+    };
+    const body = stock_world.buildWorldInfoBody(
+        target[0..out_capacity],
+        name_bytes[0..name_length],
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+    ) catch {
+        LastError.set(
+            "zdtd_world_info_build: '{s}' does not fit {d} byte(s)",
+            .{ name_bytes[0..name_length], out_capacity },
+        );
+        return 0;
+    };
+    LastError.clear();
+    return body.len;
+}
+
+test "the world info body carries its name and the flags a stock map needs" {
+    var buf: [256]u8 = undefined;
+    const name = "Navezgane";
+    const n = zdtd_world_info_build(name.ptr, name.len, &buf, buf.len);
+    try std.testing.expect(n > 0);
+    var r: @import("wire/binary.zig").Reader = .{ .data = buf[0..n] };
+    var text: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("GameModeSurvival", try r.readString(&text));
+    try std.testing.expectEqualStrings(name, try r.readString(&text));
+    try std.testing.expectEqualStrings(name, try r.readString(&text));
+    try std.testing.expectEqualStrings("00000000-0000-0000-0000-000000000001", try r.readString(&text));
+    try std.testing.expectEqual(false, try r.readBool());
+    try std.testing.expectEqual(@as(u64, 0), try r.readU64());
+    // fixedSizeCC false: true installs the dummy chunk provider and the terrain goes grey.
+    try std.testing.expectEqual(false, try r.readBool());
+    try std.testing.expectEqual(false, try r.readBool());
+    try std.testing.expectEqual(@as(i32, 0), try r.readI32());
+    try std.testing.expectEqual(@as(i64, 0), try r.readI64());
+    try std.testing.expectEqual(@as(usize, n), r.pos);
+
+    var tiny: [8]u8 = undefined;
+    try std.testing.expectEqual(@as(usize, 0), zdtd_world_info_build(name.ptr, name.len, &tiny, tiny.len));
+    var msg: [256]u8 = undefined;
+    const msg_len = zdtd_last_error(&msg, msg.len);
+    try std.testing.expect(std.mem.indexOf(u8, msg[0..msg_len], "does not fit") != null);
+}
+
 test "abi version is the value the header promises" {
-    try std.testing.expectEqual(@as(u32, 6), zdtd_abi_version());
+    try std.testing.expectEqual(@as(u32, 7), zdtd_abi_version());
 }
 
 test "a package name maps to the id the table advertises" {
