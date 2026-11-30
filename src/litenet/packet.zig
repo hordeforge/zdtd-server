@@ -139,6 +139,57 @@ pub fn writeNetString(buf: []u8, s: []const u8) ![]u8 {
     return buf[0..total];
 }
 
+/// Build the request a client dials with, the counterpart of `parseConnectRequest`. `address`
+/// is the target the request carries (16 bytes for an IPv4-mapped address, 28 for IPv6, the
+/// two sizes the parser accepts); `connect_key` becomes the NetString the server compares
+/// against its password. Returns the bytes written, or an error when the address size is not
+/// one of the two or the buffer is too small.
+pub fn writeConnectRequest(
+    buf: []u8,
+    connection_time: i64,
+    connection_number: u8,
+    peer_id: i32,
+    address: []const u8,
+    connect_key: []const u8,
+) ![]u8 {
+    if (address.len != 16 and address.len != 28) return error.InvalidAddressSize;
+    const fixed = connect_request_header + address.len;
+    if (buf.len < fixed + 2) return error.Overflow;
+    buf[0] = makeByte0(.connect_request, connection_number);
+    std.mem.writeInt(i32, buf[1..][0..4], protocol_id, .little);
+    std.mem.writeInt(i64, buf[5..][0..8], connection_time, .little);
+    std.mem.writeInt(i32, buf[13..][0..4], peer_id, .little);
+    buf[17] = @intCast(address.len);
+    @memcpy(buf[connect_request_header..][0..address.len], address);
+    const key = try writeNetString(buf[fixed..], connect_key);
+    return buf[0 .. fixed + key.len];
+}
+
+/// The answer a server sends: the connection time it echoes, the connection number on byte0's
+/// high bits, the id it gave the accepting side and the peer id the client now addresses.
+pub const ConnectAccept = struct {
+    connection_time: i64,
+    connection_number: u8,
+    connect_num: u8,
+    reused: bool,
+    local_peer_id: i32,
+};
+
+/// Read a connect accept, the packet a client receives after its request. Returns null when the
+/// bytes are short or carry another property; a caller that needs to tell those apart reads the
+/// property first.
+pub fn parseConnectAccept(raw: []const u8) ?ConnectAccept {
+    if (raw.len < connect_accept_size) return null;
+    if (propertyOf(raw[0]) != .connect_accept) return null;
+    return .{
+        .connection_time = std.mem.readInt(i64, raw[header_size..][0..8], .little),
+        .connection_number = connectionNumberOf(raw[0]),
+        .connect_num = raw[9],
+        .reused = raw[10] != 0,
+        .local_peer_id = std.mem.readInt(i32, raw[11..][0..4], .little),
+    };
+}
+
 /// Connect-key equality for ServerPassword (stock ConnectionRequestCheck).
 /// Missing/malformed key only matches an empty server password.
 /// Content compare is constant-time; length is mixed into the accumulator so a
@@ -503,4 +554,50 @@ test "channeled parser rejects truncated headers and wrong property" {
 
     fragmented[0] = makeByte0(.merged, 0);
     try std.testing.expect(parseChanneled(&fragmented) == null);
+}
+
+test "a built connect request parses back with its key and address" {
+    var buf: [64]u8 = undefined;
+    var address: [16]u8 = @splat(0);
+    address[10] = 0xff;
+    address[11] = 0xff;
+    address[12] = 127;
+    address[15] = 1;
+    const raw = try writeConnectRequest(&buf, 123456789, 1, 7, &address, "hunter2");
+    try std.testing.expectEqual(connect_request_header + 16 + 2 + 7, raw.len);
+    try std.testing.expectEqual(Property.connect_request, propertyOf(raw[0]));
+    try std.testing.expectEqual(@as(u8, 1), connectionNumberOf(raw[0]));
+    const parsed = parseConnectRequest(raw).?;
+    try std.testing.expectEqual(@as(i64, 123456789), parsed.connection_time);
+    try std.testing.expectEqual(@as(i32, 7), parsed.peer_id);
+    try std.testing.expectEqualStrings("hunter2", readNetString(parsed.data).?);
+
+    // The empty key is the two zero bytes a stock client sends with no ServerPassword.
+    const open = try writeConnectRequest(&buf, 1, 0, 2, &address, "");
+    const open_parsed = parseConnectRequest(open).?;
+    try std.testing.expectEqualStrings("", readNetString(open_parsed.data).?);
+
+    try std.testing.expectError(
+        error.InvalidAddressSize,
+        writeConnectRequest(&buf, 1, 0, 2, address[0..4], ""),
+    );
+    try std.testing.expectError(
+        error.Overflow,
+        writeConnectRequest(buf[0..30], 1, 0, 2, &address, "hunter2"),
+    );
+}
+
+test "a connect accept parses the numbers it carries" {
+    var buf: [connect_accept_size]u8 = undefined;
+    const raw = try writeConnectAcceptParts(&buf, 987654321, 3, 42, 11);
+    const parsed = parseConnectAccept(raw).?;
+    try std.testing.expectEqual(@as(i64, 987654321), parsed.connection_time);
+    try std.testing.expectEqual(@as(u8, 3), parsed.connection_number);
+    try std.testing.expectEqual(@as(u8, 42), parsed.connect_num);
+    try std.testing.expect(!parsed.reused);
+    try std.testing.expectEqual(@as(i32, 11), parsed.local_peer_id);
+
+    try std.testing.expect(parseConnectAccept(raw[0 .. raw.len - 1]) == null);
+    buf[0] = makeByte0(.connect_request, 3);
+    try std.testing.expect(parseConnectAccept(&buf) == null);
 }

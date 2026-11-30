@@ -1,7 +1,7 @@
 /*
  * zdtd.h - C ABI for the embeddable zdtd simulation library (libzdtd).
  *
- * ABI version: 10 (ZDTD_ABI_VERSION). The value returned by
+ * ABI version: 11 (ZDTD_ABI_VERSION). The value returned by
  * zdtd_abi_version() must equal this macro; a mismatch means the header and
  * the archive were built from different sources and the caller must stop.
  *
@@ -54,7 +54,7 @@
 extern "C" {
 #endif
 
-#define ZDTD_ABI_VERSION 10u
+#define ZDTD_ABI_VERSION 11u
 
 #define ZDTD_OK 0
 #define ZDTD_ERR_INVALID_ARGUMENT 1
@@ -211,6 +211,36 @@ int32_t zdtd_connect_request_parse(const uint8_t *raw, size_t length, zdtd_conne
 size_t zdtd_connect_accept_build(uint8_t connection_number, int64_t connection_time,
                                  uint8_t connect_num, int32_t local_peer_id, uint8_t *out,
                                  size_t out_capacity);
+
+/*
+ * Build the request a client dials with. `address` is the 16 or 28 byte target the packet
+ * carries; `connect_key` is the server password (NULL with length 0 when the server has none).
+ * Returns the bytes written, or 0 with the error text set when the address size is not 16 or
+ * 28, a pointer is NULL, or `out` is too small.
+ */
+size_t zdtd_connect_request_build(int64_t connection_time, uint8_t connection_number,
+                                  int32_t peer_id, const uint8_t *address, size_t address_length,
+                                  const uint8_t *connect_key, size_t connect_key_length,
+                                  uint8_t *out, size_t out_capacity);
+
+/*
+ * The accept as the client reads it: the connection time the server echoed, the connection
+ * number on its first byte, the id the server gave itself in that connection and the peer id
+ * of the other side. `reused` is LiteNetLib's reused-connection flag.
+ */
+typedef struct zdtd_connect_accept {
+    int64_t connection_time;
+    uint8_t connection_number;
+    uint8_t connect_num;
+    uint8_t reused;
+    int32_t local_peer_id;
+} zdtd_connect_accept;
+
+/*
+ * Read the accept a server answers a connect request with. Returns 1 and fills `out`, or 0 with
+ * the error text set when the bytes are short or carry another property.
+ */
+int32_t zdtd_connect_accept_parse(const uint8_t *raw, size_t length, zdtd_connect_accept *out);
 
 /*
  * One datagram's shape, which is what a receive loop reads before it looks at a payload: the

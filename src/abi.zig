@@ -30,7 +30,7 @@ const udp = @import("litenet/udp_socket.zig");
 
 /// Version of the exported surface. Bump whenever a signature, a status value
 /// or the ownership contract changes; include/zdtd.h states the same number.
-pub const abi_version: u32 = 10; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
+pub const abi_version: u32 = 11; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
 
 /// Status values returned by `zdtd_tick`. Must match the ZDTD_* constants in
 /// include/zdtd.h.
@@ -744,6 +744,102 @@ pub export fn zdtd_connect_accept_build(
     return accept.len;
 }
 
+/// Build the request a client dials with, the counterpart of `zdtd_connect_request_parse`:
+/// the connection time and number the server echoes, this client's peer id, the 16 or 28 byte
+/// target address the packet carries, and the connect key the server compares against its
+/// password (empty for a server with none). Returns the bytes written, or 0 with the error text
+/// set when the address size is not 16 or 28, a pointer is NULL, or `out` is too small.
+pub export fn zdtd_connect_request_build(
+    connection_time: i64,
+    connection_number: u8,
+    peer_id: i32,
+    address: ?[*]const u8,
+    address_length: usize,
+    connect_key: ?[*]const u8,
+    connect_key_length: usize,
+    out: ?[*]u8,
+    out_capacity: usize,
+) callconv(.c) usize {
+    const target = out orelse {
+        LastError.set("zdtd_connect_request_build: out is NULL", .{});
+        return 0;
+    };
+    if (address_length != 16 and address_length != 28) {
+        LastError.set(
+            "zdtd_connect_request_build: the target address is {d} byte(s), not 16 or 28",
+            .{address_length},
+        );
+        return 0;
+    }
+    const addr = address orelse {
+        LastError.set("zdtd_connect_request_build: address is NULL", .{});
+        return 0;
+    };
+    const key: []const u8 = if (connect_key_length == 0)
+        ""
+    else
+        (connect_key orelse {
+            LastError.set("zdtd_connect_request_build: connect_key is NULL", .{});
+            return 0;
+        })[0..connect_key_length];
+    const request = packet.writeConnectRequest(
+        target[0..out_capacity],
+        connection_time,
+        connection_number,
+        peer_id,
+        addr[0..address_length],
+        key,
+    ) catch {
+        LastError.set(
+            "zdtd_connect_request_build: a request does not fit {d} byte(s)",
+            .{out_capacity},
+        );
+        return 0;
+    };
+    return request.len;
+}
+
+/// The answer as the client reads it: the connection time the server echoed, the connection
+/// number on the accept's first byte, the id the server gave itself in that connection and the
+/// peer id of the other side. `reused` is LiteNetLib's reused-connection flag.
+pub const ConnectAccept = extern struct {
+    connection_time: i64,
+    connection_number: u8,
+    connect_num: u8,
+    reused: u8,
+    local_peer_id: i32,
+};
+
+/// Read the accept a server answers a connect request with. Returns 1 and fills `out` when the
+/// bytes are one, or 0 with the error text set when they are short or carry another property.
+pub export fn zdtd_connect_accept_parse(
+    raw: ?[*]const u8,
+    length: usize,
+    out: ?*ConnectAccept,
+) callconv(.c) i32 {
+    const target = out orelse {
+        LastError.set("zdtd_connect_accept_parse: out is NULL", .{});
+        return 0;
+    };
+    const bytes = raw orelse {
+        LastError.set("zdtd_connect_accept_parse: raw is NULL", .{});
+        return 0;
+    };
+    const accept = packet.parseConnectAccept(bytes[0..length]) orelse {
+        LastError.set("zdtd_connect_accept_parse: not a connect accept", .{});
+        return 0;
+    };
+    target.* = .{
+        .connection_time = accept.connection_time,
+        .connection_number = accept.connection_number,
+        .connect_num = accept.connect_num,
+        .reused = if (accept.reused) 1 else 0,
+        .local_peer_id = accept.local_peer_id,
+    };
+    LastError.clear();
+    return 1;
+}
+
 test "a connect request for this protocol parses, and another protocol does not" {
     var raw: [64]u8 = undefined;
     raw[0] = packet.makeByte0(.connect_request, 1);
@@ -789,6 +885,53 @@ test "the connect accept echoes the numbers and carries the local peer id" {
     var msg: [256]u8 = undefined;
     const msgl = zdtd_last_error(&msg, msg.len);
     try std.testing.expect(std.mem.indexOf(u8, msg[0..msgl], "does not fit") != null);
+}
+
+test "a built connect request is the one the parser reads back" {
+    var address: [16]u8 = @splat(0);
+    address[10] = 0xff;
+    address[11] = 0xff;
+    address[12] = 127;
+    address[15] = 1;
+    var buf: [64]u8 = undefined;
+    const n = zdtd_connect_request_build(123456789, 2, 7, &address, address.len, "hunter2", 7, &buf, buf.len);
+    try std.testing.expect(n > 0);
+
+    var request: ConnectRequest = undefined;
+    try std.testing.expectEqual(@as(i32, 1), zdtd_connect_request_parse(&buf, n, &request));
+    try std.testing.expectEqual(@as(i64, 123456789), request.connection_time);
+    try std.testing.expectEqual(@as(u8, 2), request.connection_number);
+    try std.testing.expectEqual(@as(i32, 7), request.peer_id);
+    const parsed = packet.parseConnectRequest(buf[0..n]).?;
+    try std.testing.expectEqualStrings("hunter2", packet.readNetString(parsed.data).?);
+
+    // A request with no key is the open server's join, and a wrong address size is refused.
+    const open = zdtd_connect_request_build(1, 0, 2, &address, address.len, null, 0, &buf, buf.len);
+    try std.testing.expect(open > 0);
+    try std.testing.expectEqual(@as(usize, 0), zdtd_connect_request_build(1, 0, 2, &address, 4, null, 0, &buf, buf.len));
+    var msg: [256]u8 = undefined;
+    const msgl = zdtd_last_error(&msg, msg.len);
+    try std.testing.expect(std.mem.indexOf(u8, msg[0..msgl], "not 16 or 28") != null);
+}
+
+test "a built accept parses back with its four fields" {
+    var buf: [64]u8 = undefined;
+    const n = zdtd_connect_accept_build(3, 987654321, 42, 11, &buf, buf.len);
+    var accept: ConnectAccept = undefined;
+    try std.testing.expectEqual(@as(i32, 1), zdtd_connect_accept_parse(&buf, n, &accept));
+    try std.testing.expectEqual(@as(i64, 987654321), accept.connection_time);
+    try std.testing.expectEqual(@as(u8, 3), accept.connection_number);
+    try std.testing.expectEqual(@as(u8, 42), accept.connect_num);
+    try std.testing.expectEqual(@as(u8, 0), accept.reused);
+    try std.testing.expectEqual(@as(i32, 11), accept.local_peer_id);
+
+    // A request is not an accept, and an accept shorter than its fixed part is refused.
+    var address: [16]u8 = @splat(0);
+    const rn = zdtd_connect_request_build(1, 0, 2, &address, address.len, null, 0, &buf, buf.len);
+    try std.testing.expect(rn > 0);
+    try std.testing.expectEqual(@as(i32, 0), zdtd_connect_accept_parse(&buf, rn, &accept));
+    const an = zdtd_connect_accept_build(3, 1, 42, 11, &buf, buf.len);
+    try std.testing.expectEqual(@as(i32, 0), zdtd_connect_accept_parse(&buf, an - 1, &accept));
 }
 
 /// The shape of one LiteNet datagram, which is what a receive loop reads before it looks at a
@@ -1194,7 +1337,7 @@ test "a peer refuses a null handle and an oversized delivery" {
 }
 
 test "abi version is the value the header promises" {
-    try std.testing.expectEqual(@as(u32, 10), zdtd_abi_version());
+    try std.testing.expectEqual(@as(u32, 11), zdtd_abi_version());
 }
 
 test "a package name maps to the id the table advertises" {
@@ -1250,7 +1393,6 @@ test "the frame calls refuse what they cannot do, by name" {
     n = zdtd_last_error(&msg, msg.len);
     try std.testing.expect(n > 0);
 }
-
 
 test "create, tick, destroy" {
     const world = zdtd_create() orelse return error.OutOfMemory;
