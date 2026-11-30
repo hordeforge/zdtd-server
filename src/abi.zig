@@ -32,7 +32,7 @@ const udp = @import("litenet/udp_socket.zig");
 
 /// Version of the exported surface. Bump whenever a signature, a status value
 /// or the ownership contract changes; include/zdtd.h states the same number.
-pub const abi_version: u32 = 13; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
+pub const abi_version: u32 = 14; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
 
 /// Status values returned by `zdtd_tick`. Must match the ZDTD_* constants in
 /// include/zdtd.h.
@@ -539,6 +539,53 @@ pub export fn zdtd_entity_pos_and_rot_parse(
         .z = motion.z,
         .on_ground = if (motion.on_ground) 1 else 0,
         .wire_length = motion.wire_len,
+    };
+    LastError.clear();
+    return 1;
+}
+
+/// The head of a `NetPackageEntitySpawn` body: the targeted entity's id, its file version,
+/// its class, its creation id and where it stands. The class-specific tail behind it is not
+/// read; `wire_head_len` is the head's length, not the body's.
+pub const SpawnHead = extern struct {
+    entity_id: i32,
+    entity_class: i32,
+    creation_id: i32,
+    file_version: u8,
+    x: f32,
+    y: f32,
+    z: f32,
+    wire_head_len: usize,
+};
+
+/// Read a NetPackageEntitySpawn body's head. Returns 1 and fills `out`, or 0 with the error
+/// text set when the body is short.
+pub export fn zdtd_entity_spawn_parse(
+    body: ?[*]const u8,
+    length: usize,
+    out: ?*SpawnHead,
+) callconv(.c) i32 {
+    const target = out orelse {
+        LastError.set("zdtd_entity_spawn_parse: out is NULL", .{});
+        return 0;
+    };
+    const bytes = body orelse {
+        LastError.set("zdtd_entity_spawn_parse: body is NULL", .{});
+        return 0;
+    };
+    const head = stock_entity.parseEntitySpawnHead(bytes[0..length]) catch |err| {
+        LastError.set("zdtd_entity_spawn_parse: not an entity spawn body ({s})", .{@errorName(err)});
+        return 0;
+    };
+    target.* = .{
+        .entity_id = head.entity_id,
+        .entity_class = head.entity_class,
+        .creation_id = head.creation_id,
+        .file_version = head.file_version,
+        .x = head.x,
+        .y = head.y,
+        .z = head.z,
+        .wire_head_len = head.wire_head_len,
     };
     LastError.clear();
     return 1;
@@ -1205,6 +1252,30 @@ test "a pos-and-rot body parses to its entity, position and ground flag" {
     try std.testing.expect(std.mem.indexOf(u8, msg[0..n], "not a pos-and-rot body") != null);
 }
 
+test "an entity spawn body's head parses to its id, class and position" {
+    var buf: [512]u8 = undefined;
+    const body = try stock_entity.buildEntitySpawnStock(&buf, .{
+        .entity_id = 122,
+        .x = 259.9,
+        .y = 65.0,
+        .z = 203.2,
+    });
+    var head: SpawnHead = undefined;
+    try std.testing.expectEqual(@as(i32, 1), zdtd_entity_spawn_parse(body.ptr, body.len, &head));
+    try std.testing.expectEqual(@as(i32, 122), head.entity_id);
+    try std.testing.expectEqual(@as(i32, 122), head.creation_id);
+    try std.testing.expectEqual(@as(u8, 36), head.file_version);
+    try std.testing.expectEqual(@as(f32, 259.9), head.x);
+    try std.testing.expectEqual(@as(f32, 65.0), head.y);
+    try std.testing.expectEqual(@as(f32, 203.2), head.z);
+    try std.testing.expectEqual(@as(usize, 29), head.wire_head_len);
+
+    try std.testing.expectEqual(@as(i32, 0), zdtd_entity_spawn_parse(body.ptr, 10, &head));
+    var msg: [256]u8 = undefined;
+    const n = zdtd_last_error(&msg, msg.len);
+    try std.testing.expect(std.mem.indexOf(u8, msg[0..n], "not an entity spawn body") != null);
+}
+
 /// The shape of one LiteNet datagram, which is what a receive loop reads before it looks at a
 /// payload: the property in the first byte, the peer's connection number in its high bits, and
 /// for a channeled packet its sequence, channel, fragment identity and where the user bytes
@@ -1608,7 +1679,7 @@ test "a peer refuses a null handle and an oversized delivery" {
 }
 
 test "abi version is the value the header promises" {
-    try std.testing.expectEqual(@as(u32, 13), zdtd_abi_version());
+    try std.testing.expectEqual(@as(u32, 14), zdtd_abi_version());
 }
 
 test "a package name maps to the id the table advertises" {
