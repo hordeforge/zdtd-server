@@ -33,7 +33,7 @@ const udp = @import("litenet/udp_socket.zig");
 
 /// Version of the exported surface. Bump whenever a signature, a status value
 /// or the ownership contract changes; include/zdtd.h states the same number.
-pub const abi_version: u32 = 15; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
+pub const abi_version: u32 = 16; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
 
 /// Status values returned by `zdtd_tick`. Must match the ZDTD_* constants in
 /// include/zdtd.h.
@@ -621,6 +621,43 @@ pub export fn zdtd_player_id_parse(
     target.* = .{ .entity_id = head.entity_id, .team = head.team };
     LastError.clear();
     return 1;
+}
+
+/// Build a `NetPackageEntityPosAndRot` body for a client's own movement: the entity id, its
+/// position, a zero euler rotation (the `bUseQRotation` false branch) and the ground flag.
+/// Returns the bytes written, or 0 with the error text set when `out` is too small.
+pub export fn zdtd_entity_pos_and_rot_build(
+    entity_id: i32,
+    x: f32,
+    y: f32,
+    z: f32,
+    on_ground: u8,
+    out: ?[*]u8,
+    out_capacity: usize,
+) callconv(.c) usize {
+    const target = out orelse {
+        LastError.set("zdtd_entity_pos_and_rot_build: out is NULL", .{});
+        return 0;
+    };
+    const body = stock_motion.buildPosAndRotBody(
+        target[0..out_capacity],
+        entity_id,
+        x,
+        y,
+        z,
+        0,
+        0,
+        0,
+        on_ground != 0,
+    ) catch {
+        LastError.set(
+            "zdtd_entity_pos_and_rot_build: a body does not fit {d} byte(s)",
+            .{out_capacity},
+        );
+        return 0;
+    };
+    LastError.clear();
+    return body.len;
 }
 
 /// Build a `NetPackagePlayerLoginAnswer` body: allowed, the data string, and the null lobby
@@ -1318,6 +1355,21 @@ test "a player id body's head parses to its entity and team" {
     try std.testing.expectEqual(@as(i32, 0), zdtd_player_id_parse(body.ptr, 4, &head));
 }
 
+test "a built pos-and-rot body parses back to the same entity and position" {
+    var buf: [64]u8 = undefined;
+    const n = zdtd_entity_pos_and_rot_build(107, 12.5, 70.25, -3.75, 1, &buf, buf.len);
+    try std.testing.expectEqual(@as(usize, 30), n);
+    var motion: Motion = undefined;
+    try std.testing.expectEqual(@as(i32, 1), zdtd_entity_pos_and_rot_parse(&buf, n, &motion));
+    try std.testing.expectEqual(@as(i32, 107), motion.entity_id);
+    try std.testing.expectEqual(@as(f32, 12.5), motion.x);
+    try std.testing.expectEqual(@as(f32, 70.25), motion.y);
+    try std.testing.expectEqual(@as(f32, -3.75), motion.z);
+    try std.testing.expectEqual(@as(u8, 1), motion.on_ground);
+    try std.testing.expectEqual(n, motion.wire_length);
+    try std.testing.expectEqual(@as(usize, 0), zdtd_entity_pos_and_rot_build(107, 0, 0, 0, 1, &buf, 10));
+}
+
 /// The shape of one LiteNet datagram, which is what a receive loop reads before it looks at a
 /// payload: the property in the first byte, the peer's connection number in its high bits, and
 /// for a channeled packet its sequence, channel, fragment identity and where the user bytes
@@ -1721,7 +1773,7 @@ test "a peer refuses a null handle and an oversized delivery" {
 }
 
 test "abi version is the value the header promises" {
-    try std.testing.expectEqual(@as(u32, 15), zdtd_abi_version());
+    try std.testing.expectEqual(@as(u32, 16), zdtd_abi_version());
 }
 
 test "a package name maps to the id the table advertises" {

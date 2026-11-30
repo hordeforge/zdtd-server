@@ -138,6 +138,21 @@ int main(void) {
         return 1;
     }
 
+    /* The pos-and-rot builder: the body a client sends for its own movement. */
+    uint8_t move_body[30];
+    size_t move_len = zdtd_entity_pos_and_rot_build(107, 12.5f, 70.25f, -3.75f, 1, move_body,
+                                                    sizeof move_body);
+    if (move_len == 0) {
+        zdtd_destroy(world);
+        return report_failure("zdtd_entity_pos_and_rot_build");
+    }
+    zdtd_motion moved;
+    if (zdtd_entity_pos_and_rot_parse(move_body, move_len, &moved) != 1 || moved.entity_id != 107) {
+        fprintf(stderr, "abi-smoke: the built move does not parse back\n");
+        zdtd_destroy(world);
+        return 1;
+    }
+
     /* The player id head: entityId i32 | team i16, then the player-data blob. */
     uint8_t player_id[6] = {0};
     player_id[0] = 0x78; /* entity 120 */
@@ -184,6 +199,21 @@ int main(void) {
     if (head.entity_id != 122 || head.file_version != 36) {
         fprintf(stderr, "abi-smoke: the spawn head reads entity %d version %u\n",
                 (int)head.entity_id, (unsigned)head.file_version);
+        zdtd_destroy(world);
+        return 1;
+    }
+
+    /* The pos-and-rot builder: the body a client sends for its own movement. */
+    uint8_t move_body[30];
+    size_t move_len = zdtd_entity_pos_and_rot_build(107, 12.5f, 70.25f, -3.75f, 1, move_body,
+                                                    sizeof move_body);
+    if (move_len == 0) {
+        zdtd_destroy(world);
+        return report_failure("zdtd_entity_pos_and_rot_build");
+    }
+    zdtd_motion moved;
+    if (zdtd_entity_pos_and_rot_parse(move_body, move_len, &moved) != 1 || moved.entity_id != 107) {
+        fprintf(stderr, "abi-smoke: the built move does not parse back\n");
         zdtd_destroy(world);
         return 1;
     }

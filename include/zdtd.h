@@ -1,7 +1,7 @@
 /*
  * zdtd.h - C ABI for the embeddable zdtd simulation library (libzdtd).
  *
- * ABI version: 15 (ZDTD_ABI_VERSION). The value returned by
+ * ABI version: 16 (ZDTD_ABI_VERSION). The value returned by
  * zdtd_abi_version() must equal this macro; a mismatch means the header and
  * the archive were built from different sources and the caller must stop.
  *
@@ -54,7 +54,7 @@
 extern "C" {
 #endif
 
-#define ZDTD_ABI_VERSION 15u
+#define ZDTD_ABI_VERSION 16u
 
 #define ZDTD_OK 0
 #define ZDTD_ERR_INVALID_ARGUMENT 1
@@ -305,6 +305,14 @@ typedef struct zdtd_motion {
  * coordinate is outside the world bound.
  */
 int32_t zdtd_entity_pos_and_rot_parse(const uint8_t *body, size_t length, zdtd_motion *out);
+
+/*
+ * Build a NetPackageEntityPosAndRot body for a client's own movement: the entity id, its
+ * position, a zero euler rotation (the bUseQRotation false branch) and the ground flag.
+ * Returns the bytes written, or 0 with the error text set when `out` is too small.
+ */
+size_t zdtd_entity_pos_and_rot_build(int32_t entity_id, float x, float y, float z,
+                                     uint8_t on_ground, uint8_t *out, size_t out_capacity);
 
 /*
  * The head of a NetPackageEntitySpawn body: the targeted entity's id, its class, its creation
