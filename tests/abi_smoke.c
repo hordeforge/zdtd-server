@@ -168,6 +168,17 @@ int main(void) {
         zdtd_destroy(world);
         return 1;
     }
+
+    /* The spawned body: reason i32 | x,y,z i32 | entityId i32. */
+    uint8_t spawned_body[20] = {0};
+    spawned_body[16] = 107; /* entity id at offset 16 */
+    zdtd_spawned spawned;
+    if (zdtd_spawned_parse(spawned_body, sizeof spawned_body, &spawned) != 1 ||
+        spawned.entity_id != 107) {
+        fprintf(stderr, "abi-smoke: the spawned body does not parse\n");
+        zdtd_destroy(world);
+        return 1;
+    }
         zdtd_destroy(world);
         return 1;
     }
@@ -230,6 +241,17 @@ int main(void) {
     if (player.entity_id != 120 || player.team != 1) {
         fprintf(stderr, "abi-smoke: the player id reads entity %d team %d\n",
                 (int)player.entity_id, (int)player.team);
+        zdtd_destroy(world);
+        return 1;
+    }
+
+    /* The spawned body: reason i32 | x,y,z i32 | entityId i32. */
+    uint8_t spawned_body[20] = {0};
+    spawned_body[16] = 107; /* entity id at offset 16 */
+    zdtd_spawned spawned;
+    if (zdtd_spawned_parse(spawned_body, sizeof spawned_body, &spawned) != 1 ||
+        spawned.entity_id != 107) {
+        fprintf(stderr, "abi-smoke: the spawned body does not parse\n");
         zdtd_destroy(world);
         return 1;
     }
