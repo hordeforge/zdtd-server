@@ -1,7 +1,7 @@
 /*
  * zdtd.h - C ABI for the embeddable zdtd simulation library (libzdtd).
  *
- * ABI version: 20 (ZDTD_ABI_VERSION). The value returned by
+ * ABI version: 21 (ZDTD_ABI_VERSION). The value returned by
  * zdtd_abi_version() must equal this macro; a mismatch means the header and
  * the archive were built from different sources and the caller must stop.
  *
@@ -54,7 +54,7 @@
 extern "C" {
 #endif
 
-#define ZDTD_ABI_VERSION 20u
+#define ZDTD_ABI_VERSION 21u
 
 #define ZDTD_OK 0
 #define ZDTD_ERR_INVALID_ARGUMENT 1
@@ -403,6 +403,21 @@ typedef struct zdtd_stat_changed {
  * set when the body is short.
  */
 int32_t zdtd_entity_stat_parse(const uint8_t *body, size_t length, zdtd_stat_changed *out);
+
+/*
+ * NetPackageSetAttackTarget's body: which entity attacks, and its target (-1 is none).
+ */
+typedef struct zdtd_attack_target {
+    int32_t entity_id;
+    int32_t target_id;
+} zdtd_attack_target;
+
+/*
+ * Read a NetPackageSetAttackTarget body. Returns 1 and fills `out`, or 0 with the error text set
+ * when the body is short.
+ */
+int32_t zdtd_entity_attack_target_parse(const uint8_t *body, size_t length,
+                                        zdtd_attack_target *out);
 
 /*
  * The reliability engine, for a host that owns the socket (decision 0053): sequences, acks,

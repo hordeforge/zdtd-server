@@ -82,6 +82,14 @@ pub fn buildSetAttackTargetBody(buf: []u8, entity_id: i32, target_id: i32) ![]u8
     return w.written();
 }
 
+/// Read side of NetPackageSetAttackTarget (RE protocol-packages.md, read IL=8):
+/// `entityId` i32 | `targetId` i32, where -1 is "no target".
+pub fn parseSetAttackTargetBody(body: []const u8) !struct { entity_id: i32, target_id: i32 } {
+    if (body.len < 8) return error.EndOfStream;
+    var r: binary.Reader = .{ .data = body };
+    return .{ .entity_id = try r.readI32(), .target_id = try r.readI32() };
+}
+
 /// Stock NetPackageEntityStealth body (write IL=12): id:i32 | data:u16.
 ///
 /// The three `Setup` overloads pack `data` three mutually exclusive ways, and

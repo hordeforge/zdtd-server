@@ -169,6 +169,18 @@ int main(void) {
         return 1;
     }
 
+    /* The attack-target body: entityId i32 | targetId i32. */
+    uint8_t attack_body[8] = {0};
+    attack_body[0] = 0x7A; /* entity 122 */
+    attack_body[4] = 0x6B; /* target 107 */
+    zdtd_attack_target attack;
+    if (zdtd_entity_attack_target_parse(attack_body, sizeof attack_body, &attack) != 1 ||
+        attack.entity_id != 122 || attack.target_id != 107) {
+        fprintf(stderr, "abi-smoke: the attack-target body does not parse\n");
+        zdtd_destroy(world);
+        return 1;
+    }
+
     /* The stat body: entityId | instigator | kind | value | max | maxModifier. */
     uint8_t stat_body[21] = {0};
     stat_body[0] = 0x7A;  /* entity 122 */
@@ -265,6 +277,18 @@ int main(void) {
     if (player.entity_id != 120 || player.team != 1) {
         fprintf(stderr, "abi-smoke: the player id reads entity %d team %d\n",
                 (int)player.entity_id, (int)player.team);
+        zdtd_destroy(world);
+        return 1;
+    }
+
+    /* The attack-target body: entityId i32 | targetId i32. */
+    uint8_t attack_body[8] = {0};
+    attack_body[0] = 0x7A; /* entity 122 */
+    attack_body[4] = 0x6B; /* target 107 */
+    zdtd_attack_target attack;
+    if (zdtd_entity_attack_target_parse(attack_body, sizeof attack_body, &attack) != 1 ||
+        attack.entity_id != 122 || attack.target_id != 107) {
+        fprintf(stderr, "abi-smoke: the attack-target body does not parse\n");
         zdtd_destroy(world);
         return 1;
     }
