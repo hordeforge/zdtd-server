@@ -1,7 +1,7 @@
 /*
  * zdtd.h - C ABI for the embeddable zdtd simulation library (libzdtd).
  *
- * ABI version: 17 (ZDTD_ABI_VERSION). The value returned by
+ * ABI version: 18 (ZDTD_ABI_VERSION). The value returned by
  * zdtd_abi_version() must equal this macro; a mismatch means the header and
  * the archive were built from different sources and the caller must stop.
  *
@@ -54,7 +54,7 @@
 extern "C" {
 #endif
 
-#define ZDTD_ABI_VERSION 17u
+#define ZDTD_ABI_VERSION 18u
 
 #define ZDTD_OK 0
 #define ZDTD_ERR_INVALID_ARGUMENT 1
@@ -295,6 +295,7 @@ typedef struct zdtd_motion {
     float x;
     float y;
     float z;
+    float yaw;
     uint8_t on_ground;
     size_t wire_length;
 } zdtd_motion;

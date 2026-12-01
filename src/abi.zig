@@ -33,7 +33,7 @@ const udp = @import("litenet/udp_socket.zig");
 
 /// Version of the exported surface. Bump whenever a signature, a status value
 /// or the ownership contract changes; include/zdtd.h states the same number.
-pub const abi_version: u32 = 17; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
+pub const abi_version: u32 = 18; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
 
 /// Status values returned by `zdtd_tick`. Must match the ZDTD_* constants in
 /// include/zdtd.h.
@@ -509,6 +509,8 @@ pub const Motion = extern struct {
     x: f32,
     y: f32,
     z: f32,
+    /// `rotation.y` from the euler branch, in degrees; zero for a quaternion body.
+    yaw: f32,
     on_ground: u8,
     wire_length: usize,
 };
@@ -538,6 +540,7 @@ pub export fn zdtd_entity_pos_and_rot_parse(
         .x = motion.x,
         .y = motion.y,
         .z = motion.z,
+        .yaw = motion.yaw,
         .on_ground = if (motion.on_ground) 1 else 0,
         .wire_length = motion.wire_len,
     };
@@ -1336,6 +1339,7 @@ test "a pos-and-rot body parses to its entity, position and ground flag" {
     try std.testing.expectEqual(@as(f32, 12.5), motion.x);
     try std.testing.expectEqual(@as(f32, 70.25), motion.y);
     try std.testing.expectEqual(@as(f32, -3.75), motion.z);
+    try std.testing.expectEqual(@as(f32, 90.0), motion.yaw);
     try std.testing.expectEqual(@as(u8, 1), motion.on_ground);
     try std.testing.expectEqual(body.len, motion.wire_length);
 
@@ -1826,7 +1830,7 @@ test "a peer refuses a null handle and an oversized delivery" {
 }
 
 test "abi version is the value the header promises" {
-    try std.testing.expectEqual(@as(u32, 17), zdtd_abi_version());
+    try std.testing.expectEqual(@as(u32, 18), zdtd_abi_version());
 }
 
 test "a package name maps to the id the table advertises" {

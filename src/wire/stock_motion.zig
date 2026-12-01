@@ -94,7 +94,7 @@ pub fn readWorldI32(r: *binary.Reader) binary.ReadError!i32 {
 /// `bUseQRotation` branch makes the length variable, and a peer may append
 /// trailing bytes. A relay must forward `body[0..wire_len]`, never the raw
 /// slice.
-pub fn parsePosAndRotBody(body: []const u8) !struct { entity_id: i32, x: f32, y: f32, z: f32, on_ground: bool, wire_len: usize } {
+pub fn parsePosAndRotBody(body: []const u8) !struct { entity_id: i32, x: f32, y: f32, z: f32, yaw: f32, on_ground: bool, wire_len: usize } {
     if (body.len < 30) return error.EndOfStream;
     var r: binary.Reader = .{ .data = body };
     const entity_id = try r.readI32();
@@ -102,10 +102,15 @@ pub fn parsePosAndRotBody(body: []const u8) !struct { entity_id: i32, x: f32, y:
     const y = try readWorldF32(&r);
     const z = try readWorldF32(&r);
     const use_q = try r.readBool();
+    // The euler branch's middle degree is the body's yaw (`rotation.y`, which stock's own
+    // `GetLookVector` turns into a facing). The quaternion branch carries the same rotation in
+    // another form; a client that needs a facing from it derives it at the call site, so this
+    // parser reports no yaw there rather than inventing a conversion.
+    var yaw: f32 = 0;
     if (!use_q) {
-        _ = try readFiniteF32(&r);
-        _ = try readFiniteF32(&r);
-        _ = try readFiniteF32(&r);
+        _ = try readFiniteF32(&r); // pitch
+        yaw = try readFiniteF32(&r);
+        _ = try readFiniteF32(&r); // roll
     } else {
         _ = try readFiniteF32(&r);
         _ = try readFiniteF32(&r);
@@ -113,7 +118,7 @@ pub fn parsePosAndRotBody(body: []const u8) !struct { entity_id: i32, x: f32, y:
         _ = try readFiniteF32(&r);
     }
     const on_ground = try r.readBool();
-    return .{ .entity_id = entity_id, .x = x, .y = y, .z = z, .on_ground = on_ground, .wire_len = r.pos };
+    return .{ .entity_id = entity_id, .x = x, .y = y, .z = z, .yaw = yaw, .on_ground = on_ground, .wire_len = r.pos };
 }
 
 /// NetPackageEntityRelPosAndRot (RE protocol-packages.md 5.5.4, write IL=30).
