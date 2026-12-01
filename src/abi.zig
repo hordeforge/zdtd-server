@@ -33,7 +33,7 @@ const udp = @import("litenet/udp_socket.zig");
 
 /// Version of the exported surface. Bump whenever a signature, a status value
 /// or the ownership contract changes; include/zdtd.h states the same number.
-pub const abi_version: u32 = 16; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
+pub const abi_version: u32 = 17; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
 
 /// Status values returned by `zdtd_tick`. Must match the ZDTD_* constants in
 /// include/zdtd.h.
@@ -658,6 +658,46 @@ pub export fn zdtd_entity_pos_and_rot_build(
     };
     LastError.clear();
     return body.len;
+}
+
+/// `NetPackagePlayerSpawnedInWorld`'s body: the respawn reason, the spawn point and the entity
+/// that now exists there (write order: reason i32 | x,y,z i32 | entityId i32).
+pub const Spawned = extern struct {
+    reason: i32,
+    x: i32,
+    y: i32,
+    z: i32,
+    entity_id: i32,
+};
+
+/// Read a NetPackagePlayerSpawnedInWorld body. Returns 1 and fills `out`, or 0 with the error
+/// text set when the body is short.
+pub export fn zdtd_spawned_parse(
+    body: ?[*]const u8,
+    length: usize,
+    out: ?*Spawned,
+) callconv(.c) i32 {
+    const target = out orelse {
+        LastError.set("zdtd_spawned_parse: out is NULL", .{});
+        return 0;
+    };
+    const bytes = body orelse {
+        LastError.set("zdtd_spawned_parse: body is NULL", .{});
+        return 0;
+    };
+    const parsed = stock_playerid.parseSpawnedBody(bytes[0..length]) catch |err| {
+        LastError.set("zdtd_spawned_parse: not a spawned body ({s})", .{@errorName(err)});
+        return 0;
+    };
+    target.* = .{
+        .reason = parsed.reason,
+        .x = parsed.x,
+        .y = parsed.y,
+        .z = parsed.z,
+        .entity_id = parsed.entity_id,
+    };
+    LastError.clear();
+    return 1;
 }
 
 /// Build a `NetPackagePlayerLoginAnswer` body: allowed, the data string, and the null lobby
@@ -1370,6 +1410,19 @@ test "a built pos-and-rot body parses back to the same entity and position" {
     try std.testing.expectEqual(@as(usize, 0), zdtd_entity_pos_and_rot_build(107, 0, 0, 0, 1, &buf, 10));
 }
 
+test "a spawned body parses to its reason, position and entity" {
+    var buf: [20]u8 = undefined;
+    const body = try stock_playerid.buildSpawnedBody(&buf, 0, 256, 65, 256, 107);
+    var spawned: Spawned = undefined;
+    try std.testing.expectEqual(@as(i32, 1), zdtd_spawned_parse(body.ptr, body.len, &spawned));
+    try std.testing.expectEqual(@as(i32, 0), spawned.reason);
+    try std.testing.expectEqual(@as(i32, 256), spawned.x);
+    try std.testing.expectEqual(@as(i32, 65), spawned.y);
+    try std.testing.expectEqual(@as(i32, 256), spawned.z);
+    try std.testing.expectEqual(@as(i32, 107), spawned.entity_id);
+    try std.testing.expectEqual(@as(i32, 0), zdtd_spawned_parse(body.ptr, 10, &spawned));
+}
+
 /// The shape of one LiteNet datagram, which is what a receive loop reads before it looks at a
 /// payload: the property in the first byte, the peer's connection number in its high bits, and
 /// for a channeled packet its sequence, channel, fragment identity and where the user bytes
@@ -1773,7 +1826,7 @@ test "a peer refuses a null handle and an oversized delivery" {
 }
 
 test "abi version is the value the header promises" {
-    try std.testing.expectEqual(@as(u32, 16), zdtd_abi_version());
+    try std.testing.expectEqual(@as(u32, 17), zdtd_abi_version());
 }
 
 test "a package name maps to the id the table advertises" {
