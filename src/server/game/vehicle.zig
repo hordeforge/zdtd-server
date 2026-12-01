@@ -93,7 +93,13 @@ pub fn sendVehicleWaypoints(self: *Game, peer: *ln_peer.Peer, slot: usize) !void
     }
     if (n == 0) return;
     const body = packages.buildEntityWaypointListBody(self.body_buf[0..4096], 0, entries[0..n]) catch return;
-    try self.sendGame(peer, "NetPackageEntityWaypointList", body);
+    // A map marker is advisory: a full reliable window drops this refresh (the counter and the
+    // sampled log already record it) and the next one carries it. Returning the error here used
+    // to end the whole run when a client stopped acking.
+    self.sendGame(peer, "NetPackageEntityWaypointList", body) catch |err| switch (err) {
+        error.WindowFull => return,
+        else => return err,
+    };
 }
 
 /// Ship one player their own junk drone for the map, the sibling of the vehicle
@@ -115,7 +121,11 @@ pub fn sendDroneWaypoints(self: *Game, peer: *ln_peer.Peer, slot: usize) !void {
         .z = self.sim.transform[ds].z,
     };
     const body = packages.buildEntityWaypointListBody(self.body_buf[0..4096], 1, entries[0..1]) catch return;
-    try self.sendGame(peer, "NetPackageEntityWaypointList", body);
+    // Advisory like the vehicle list above: drop a refresh that cannot fit the window.
+    self.sendGame(peer, "NetPackageEntityWaypointList", body) catch |err| switch (err) {
+        error.WindowFull => return,
+        else => return err,
+    };
 }
 
 /// Re-send every owner's drone marker on the same cadence as the vehicle

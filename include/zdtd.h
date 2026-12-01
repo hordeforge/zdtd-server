@@ -1,7 +1,7 @@
 /*
  * zdtd.h - C ABI for the embeddable zdtd simulation library (libzdtd).
  *
- * ABI version: 18 (ZDTD_ABI_VERSION). The value returned by
+ * ABI version: 19 (ZDTD_ABI_VERSION). The value returned by
  * zdtd_abi_version() must equal this macro; a mismatch means the header and
  * the archive were built from different sources and the caller must stop.
  *
@@ -54,7 +54,7 @@
 extern "C" {
 #endif
 
-#define ZDTD_ABI_VERSION 18u
+#define ZDTD_ABI_VERSION 19u
 
 #define ZDTD_OK 0
 #define ZDTD_ERR_INVALID_ARGUMENT 1
@@ -369,6 +369,21 @@ typedef struct zdtd_spawned {
  * text set when the body is short.
  */
 int32_t zdtd_spawned_parse(const uint8_t *body, size_t length, zdtd_spawned *out);
+
+/*
+ * NetPackageEntityRemove's body: the entity that left and why (stock's
+ * EnumRemoveEntityReason: 0 undef, 1 unloaded, 2 killed, 3 despawned, 4 captured).
+ */
+typedef struct zdtd_removed {
+    int32_t entity_id;
+    uint8_t reason;
+} zdtd_removed;
+
+/*
+ * Read a NetPackageEntityRemove body. Returns 1 and fills `out`, or 0 with the error text set
+ * when the body is short.
+ */
+int32_t zdtd_entity_remove_parse(const uint8_t *body, size_t length, zdtd_removed *out);
 
 /*
  * The reliability engine, for a host that owns the socket (decision 0053): sequences, acks,
