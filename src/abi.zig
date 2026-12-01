@@ -24,6 +24,7 @@ const stock_login = @import("wire/stock_login.zig");
 const stock_playerid = @import("wire/stock_playerid.zig");
 const stock_motion = @import("wire/stock_motion.zig");
 const stock_remove = @import("wire/stock_remove.zig");
+const stock_estats = @import("wire/stock_estats.zig");
 const binary = @import("wire/binary.zig");
 const stock_loginanswer = @import("wire/stock_loginanswer.zig");
 const stock_entity = @import("wire/stock_entity.zig");
@@ -34,7 +35,7 @@ const udp = @import("litenet/udp_socket.zig");
 
 /// Version of the exported surface. Bump whenever a signature, a status value
 /// or the ownership contract changes; include/zdtd.h states the same number.
-pub const abi_version: u32 = 19; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
+pub const abi_version: u32 = 20; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
 
 /// Status values returned by `zdtd_tick`. Must match the ZDTD_* constants in
 /// include/zdtd.h.
@@ -731,6 +732,48 @@ pub export fn zdtd_entity_remove_parse(
         return 0;
     };
     target.* = .{ .entity_id = parsed.entity_id, .reason = parsed.reason };
+    LastError.clear();
+    return 1;
+}
+
+/// `NetPackageEntityStatChanged`'s body: the entity, the instigator, the stat kind
+/// (`0` health, `1` stamina, ...) and its value, maximum and maximum modifier.
+pub const StatChanged = extern struct {
+    entity_id: i32,
+    instigator_id: i32,
+    kind: u8,
+    value: f32,
+    max: f32,
+    max_modifier: f32,
+};
+
+/// Read a NetPackageEntityStatChanged body. Returns 1 and fills `out`, or 0 with the error text
+/// set when the body is short.
+pub export fn zdtd_entity_stat_parse(
+    body: ?[*]const u8,
+    length: usize,
+    out: ?*StatChanged,
+) callconv(.c) i32 {
+    const target = out orelse {
+        LastError.set("zdtd_entity_stat_parse: out is NULL", .{});
+        return 0;
+    };
+    const bytes = body orelse {
+        LastError.set("zdtd_entity_stat_parse: body is NULL", .{});
+        return 0;
+    };
+    const parsed = stock_estats.parseStatChangedBody(bytes[0..length]) catch |err| {
+        LastError.set("zdtd_entity_stat_parse: not a stat body ({s})", .{@errorName(err)});
+        return 0;
+    };
+    target.* = .{
+        .entity_id = parsed.entity_id,
+        .instigator_id = parsed.instigator_id,
+        .kind = parsed.kind,
+        .value = parsed.value,
+        .max = parsed.max,
+        .max_modifier = parsed.max_modifier,
+    };
     LastError.clear();
     return 1;
 }
@@ -1469,6 +1512,19 @@ test "a remove body parses to its entity and reason" {
     try std.testing.expectEqual(@as(i32, 0), zdtd_entity_remove_parse(body.ptr, 4, &removed));
 }
 
+test "a stat-changed body parses to its entity, kind and value" {
+    var buf: [32]u8 = undefined;
+    const body = try stock_estats.buildEntityStatChangedBody(&buf, 122, 107, .health, 0, 150, 0);
+    var stat: StatChanged = undefined;
+    try std.testing.expectEqual(@as(i32, 1), zdtd_entity_stat_parse(body.ptr, body.len, &stat));
+    try std.testing.expectEqual(@as(i32, 122), stat.entity_id);
+    try std.testing.expectEqual(@as(i32, 107), stat.instigator_id);
+    try std.testing.expectEqual(@as(u8, 0), stat.kind);
+    try std.testing.expectEqual(@as(f32, 0), stat.value);
+    try std.testing.expectEqual(@as(f32, 150), stat.max);
+    try std.testing.expectEqual(@as(i32, 0), zdtd_entity_stat_parse(body.ptr, 10, &stat));
+}
+
 /// The shape of one LiteNet datagram, which is what a receive loop reads before it looks at a
 /// payload: the property in the first byte, the peer's connection number in its high bits, and
 /// for a channeled packet its sequence, channel, fragment identity and where the user bytes
@@ -1872,7 +1928,7 @@ test "a peer refuses a null handle and an oversized delivery" {
 }
 
 test "abi version is the value the header promises" {
-    try std.testing.expectEqual(@as(u32, 19), zdtd_abi_version());
+    try std.testing.expectEqual(@as(u32, 20), zdtd_abi_version());
 }
 
 test "a package name maps to the id the table advertises" {

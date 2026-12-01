@@ -169,6 +169,18 @@ int main(void) {
         return 1;
     }
 
+    /* The stat body: entityId | instigator | kind | value | max | maxModifier. */
+    uint8_t stat_body[21] = {0};
+    stat_body[0] = 0x7A;  /* entity 122 */
+    stat_body[8] = 0;     /* health */
+    zdtd_stat_changed stat;
+    if (zdtd_entity_stat_parse(stat_body, sizeof stat_body, &stat) != 1 ||
+        stat.entity_id != 122 || stat.kind != 0) {
+        fprintf(stderr, "abi-smoke: the stat body does not parse\n");
+        zdtd_destroy(world);
+        return 1;
+    }
+
     /* The remove body: entityId i32 | reason u8. */
     uint8_t remove_body[5] = {0};
     remove_body[0] = 0x7A; /* entity 122 */
@@ -253,6 +265,18 @@ int main(void) {
     if (player.entity_id != 120 || player.team != 1) {
         fprintf(stderr, "abi-smoke: the player id reads entity %d team %d\n",
                 (int)player.entity_id, (int)player.team);
+        zdtd_destroy(world);
+        return 1;
+    }
+
+    /* The stat body: entityId | instigator | kind | value | max | maxModifier. */
+    uint8_t stat_body[21] = {0};
+    stat_body[0] = 0x7A;  /* entity 122 */
+    stat_body[8] = 0;     /* health */
+    zdtd_stat_changed stat;
+    if (zdtd_entity_stat_parse(stat_body, sizeof stat_body, &stat) != 1 ||
+        stat.entity_id != 122 || stat.kind != 0) {
+        fprintf(stderr, "abi-smoke: the stat body does not parse\n");
         zdtd_destroy(world);
         return 1;
     }

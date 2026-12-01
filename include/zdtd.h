@@ -1,7 +1,7 @@
 /*
  * zdtd.h - C ABI for the embeddable zdtd simulation library (libzdtd).
  *
- * ABI version: 19 (ZDTD_ABI_VERSION). The value returned by
+ * ABI version: 20 (ZDTD_ABI_VERSION). The value returned by
  * zdtd_abi_version() must equal this macro; a mismatch means the header and
  * the archive were built from different sources and the caller must stop.
  *
@@ -54,7 +54,7 @@
 extern "C" {
 #endif
 
-#define ZDTD_ABI_VERSION 19u
+#define ZDTD_ABI_VERSION 20u
 
 #define ZDTD_OK 0
 #define ZDTD_ERR_INVALID_ARGUMENT 1
@@ -384,6 +384,25 @@ typedef struct zdtd_removed {
  * when the body is short.
  */
 int32_t zdtd_entity_remove_parse(const uint8_t *body, size_t length, zdtd_removed *out);
+
+/*
+ * NetPackageEntityStatChanged's body: the entity, the instigator, the stat kind (0 health,
+ * 1 stamina, ...) and its value, maximum and maximum modifier.
+ */
+typedef struct zdtd_stat_changed {
+    int32_t entity_id;
+    int32_t instigator_id;
+    uint8_t kind;
+    float value;
+    float max;
+    float max_modifier;
+} zdtd_stat_changed;
+
+/*
+ * Read a NetPackageEntityStatChanged body. Returns 1 and fills `out`, or 0 with the error text
+ * set when the body is short.
+ */
+int32_t zdtd_entity_stat_parse(const uint8_t *body, size_t length, zdtd_stat_changed *out);
 
 /*
  * The reliability engine, for a host that owns the socket (decision 0053): sequences, acks,

@@ -41,6 +41,22 @@ pub fn buildEntityStatChangedBody(
     return w.written();
 }
 
+/// Read side of NetPackageEntityStatChanged (RE protocol-packages.md's stat body): the targeted
+/// entity, the instigator, the stat kind and its value/max/max-modifier, in the order
+/// buildEntityStatChangedBody writes. An unknown kind is kept as its ordinal.
+pub fn parseStatChangedBody(body: []const u8) !struct { entity_id: i32, instigator_id: i32, kind: u8, value: f32, max: f32, max_modifier: f32 } {
+    if (body.len < 21) return error.EndOfStream;
+    var r: binary.Reader = .{ .data = body };
+    return .{
+        .entity_id = try r.readI32(),
+        .instigator_id = try r.readI32(),
+        .kind = try r.readByte(),
+        .value = try r.readF32(),
+        .max = try r.readF32(),
+        .max_modifier = try r.readF32(),
+    };
+}
+
 /// Stock NetPackageEntityAwardKillServer body (read IL=9): EntityId:i32 (the
 /// killer) | KilledEntityId:i32. Sent by `GameManager.AwardKill` (IL=27) to a
 /// remote killer so its client fires the local EntityKill event that kill
@@ -140,6 +156,11 @@ test "entity stat changed body size" {
     // floats were two duplicates and a zero: a swap among them emitted the
     // same bytes. Distinct values make the run observable.
     const body = try buildEntityStatChangedBody(&buf, 106, -1, .health, 75, 100, 25);
+    const parsed = try parseStatChangedBody(body);
+    try std.testing.expectEqual(@as(i32, 106), parsed.entity_id);
+    try std.testing.expectEqual(@as(u8, 0), parsed.kind);
+    try std.testing.expectEqual(@as(f32, 75), parsed.value);
+    try std.testing.expectEqual(@as(f32, 100), parsed.max);
     try std.testing.expectEqual(@as(usize, 4 + 4 + 1 + 4 + 4 + 4), body.len);
     try std.testing.expectEqual(@as(i32, 106), std.mem.readInt(i32, body[0..4], .little));
     try std.testing.expectEqual(@as(i32, -1), std.mem.readInt(i32, body[4..8], .little)); // instigator
