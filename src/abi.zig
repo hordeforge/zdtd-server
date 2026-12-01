@@ -35,7 +35,7 @@ const udp = @import("litenet/udp_socket.zig");
 
 /// Version of the exported surface. Bump whenever a signature, a status value
 /// or the ownership contract changes; include/zdtd.h states the same number.
-pub const abi_version: u32 = 20; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
+pub const abi_version: u32 = 21; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
 
 /// Status values returned by `zdtd_tick`. Must match the ZDTD_* constants in
 /// include/zdtd.h.
@@ -774,6 +774,39 @@ pub export fn zdtd_entity_stat_parse(
         .max = parsed.max,
         .max_modifier = parsed.max_modifier,
     };
+    LastError.clear();
+    return 1;
+}
+
+/// `NetPackageSetAttackTarget`'s body: which entity attacks, and its target (-1 is none).
+pub const AttackTarget = extern struct {
+    entity_id: i32,
+    target_id: i32,
+};
+
+/// Read a NetPackageSetAttackTarget body. Returns 1 and fills `out`, or 0 with the error text
+/// set when the body is short.
+pub export fn zdtd_entity_attack_target_parse(
+    body: ?[*]const u8,
+    length: usize,
+    out: ?*AttackTarget,
+) callconv(.c) i32 {
+    const target = out orelse {
+        LastError.set("zdtd_entity_attack_target_parse: out is NULL", .{});
+        return 0;
+    };
+    const bytes = body orelse {
+        LastError.set("zdtd_entity_attack_target_parse: body is NULL", .{});
+        return 0;
+    };
+    const parsed = stock_estats.parseSetAttackTargetBody(bytes[0..length]) catch |err| {
+        LastError.set(
+            "zdtd_entity_attack_target_parse: not an attack-target body ({s})",
+            .{@errorName(err)},
+        );
+        return 0;
+    };
+    target.* = .{ .entity_id = parsed.entity_id, .target_id = parsed.target_id };
     LastError.clear();
     return 1;
 }
@@ -1525,6 +1558,19 @@ test "a stat-changed body parses to its entity, kind and value" {
     try std.testing.expectEqual(@as(i32, 0), zdtd_entity_stat_parse(body.ptr, 10, &stat));
 }
 
+test "an attack-target body parses to its entity and target" {
+    var buf: [8]u8 = undefined;
+    const body = try stock_estats.buildSetAttackTargetBody(&buf, 122, 107);
+    var attack: AttackTarget = undefined;
+    try std.testing.expectEqual(@as(i32, 1), zdtd_entity_attack_target_parse(body.ptr, body.len, &attack));
+    try std.testing.expectEqual(@as(i32, 122), attack.entity_id);
+    try std.testing.expectEqual(@as(i32, 107), attack.target_id);
+    const clear = try stock_estats.buildSetAttackTargetBody(&buf, 122, -1);
+    try std.testing.expectEqual(@as(i32, 1), zdtd_entity_attack_target_parse(clear.ptr, clear.len, &attack));
+    try std.testing.expectEqual(@as(i32, -1), attack.target_id);
+    try std.testing.expectEqual(@as(i32, 0), zdtd_entity_attack_target_parse(body.ptr, 4, &attack));
+}
+
 /// The shape of one LiteNet datagram, which is what a receive loop reads before it looks at a
 /// payload: the property in the first byte, the peer's connection number in its high bits, and
 /// for a channeled packet its sequence, channel, fragment identity and where the user bytes
@@ -1928,7 +1974,7 @@ test "a peer refuses a null handle and an oversized delivery" {
 }
 
 test "abi version is the value the header promises" {
-    try std.testing.expectEqual(@as(u32, 20), zdtd_abi_version());
+    try std.testing.expectEqual(@as(u32, 21), zdtd_abi_version());
 }
 
 test "a package name maps to the id the table advertises" {
