@@ -23,6 +23,7 @@ const stock_ids = @import("wire/stock_ids.zig");
 const stock_login = @import("wire/stock_login.zig");
 const stock_playerid = @import("wire/stock_playerid.zig");
 const stock_motion = @import("wire/stock_motion.zig");
+const stock_remove = @import("wire/stock_remove.zig");
 const binary = @import("wire/binary.zig");
 const stock_loginanswer = @import("wire/stock_loginanswer.zig");
 const stock_entity = @import("wire/stock_entity.zig");
@@ -33,7 +34,7 @@ const udp = @import("litenet/udp_socket.zig");
 
 /// Version of the exported surface. Bump whenever a signature, a status value
 /// or the ownership contract changes; include/zdtd.h states the same number.
-pub const abi_version: u32 = 18; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
+pub const abi_version: u32 = 19; // Z: zdtd-owned C ABI contract; mirrors ZDTD_ABI_VERSION
 
 /// Status values returned by `zdtd_tick`. Must match the ZDTD_* constants in
 /// include/zdtd.h.
@@ -699,6 +700,37 @@ pub export fn zdtd_spawned_parse(
         .z = parsed.z,
         .entity_id = parsed.entity_id,
     };
+    LastError.clear();
+    return 1;
+}
+
+/// `NetPackageEntityRemove`'s body: the entity that left and why (stock's
+/// `EnumRemoveEntityReason`: 0 undef, 1 unloaded, 2 killed, 3 despawned, 4 captured).
+pub const Removed = extern struct {
+    entity_id: i32,
+    reason: u8,
+};
+
+/// Read a NetPackageEntityRemove body. Returns 1 and fills `out`, or 0 with the error text set
+/// when the body is short.
+pub export fn zdtd_entity_remove_parse(
+    body: ?[*]const u8,
+    length: usize,
+    out: ?*Removed,
+) callconv(.c) i32 {
+    const target = out orelse {
+        LastError.set("zdtd_entity_remove_parse: out is NULL", .{});
+        return 0;
+    };
+    const bytes = body orelse {
+        LastError.set("zdtd_entity_remove_parse: body is NULL", .{});
+        return 0;
+    };
+    const parsed = stock_remove.parseRemoveBody(bytes[0..length]) catch |err| {
+        LastError.set("zdtd_entity_remove_parse: not a remove body ({s})", .{@errorName(err)});
+        return 0;
+    };
+    target.* = .{ .entity_id = parsed.entity_id, .reason = parsed.reason };
     LastError.clear();
     return 1;
 }
@@ -1427,6 +1459,16 @@ test "a spawned body parses to its reason, position and entity" {
     try std.testing.expectEqual(@as(i32, 0), zdtd_spawned_parse(body.ptr, 10, &spawned));
 }
 
+test "a remove body parses to its entity and reason" {
+    var buf: [8]u8 = undefined;
+    const body = try stock_remove.buildRemoveBodyReason(&buf, 122, .despawned);
+    var removed: Removed = undefined;
+    try std.testing.expectEqual(@as(i32, 1), zdtd_entity_remove_parse(body.ptr, body.len, &removed));
+    try std.testing.expectEqual(@as(i32, 122), removed.entity_id);
+    try std.testing.expectEqual(@as(u8, 3), removed.reason);
+    try std.testing.expectEqual(@as(i32, 0), zdtd_entity_remove_parse(body.ptr, 4, &removed));
+}
+
 /// The shape of one LiteNet datagram, which is what a receive loop reads before it looks at a
 /// payload: the property in the first byte, the peer's connection number in its high bits, and
 /// for a channeled packet its sequence, channel, fragment identity and where the user bytes
@@ -1830,7 +1872,7 @@ test "a peer refuses a null handle and an oversized delivery" {
 }
 
 test "abi version is the value the header promises" {
-    try std.testing.expectEqual(@as(u32, 18), zdtd_abi_version());
+    try std.testing.expectEqual(@as(u32, 19), zdtd_abi_version());
 }
 
 test "a package name maps to the id the table advertises" {

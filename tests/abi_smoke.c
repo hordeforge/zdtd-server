@@ -169,6 +169,18 @@ int main(void) {
         return 1;
     }
 
+    /* The remove body: entityId i32 | reason u8. */
+    uint8_t remove_body[5] = {0};
+    remove_body[0] = 0x7A; /* entity 122 */
+    remove_body[4] = 2;    /* killed */
+    zdtd_removed removed;
+    if (zdtd_entity_remove_parse(remove_body, sizeof remove_body, &removed) != 1 ||
+        removed.entity_id != 122 || removed.reason != 2) {
+        fprintf(stderr, "abi-smoke: the remove body does not parse\n");
+        zdtd_destroy(world);
+        return 1;
+    }
+
     /* The spawned body: reason i32 | x,y,z i32 | entityId i32. */
     uint8_t spawned_body[20] = {0};
     spawned_body[16] = 107; /* entity id at offset 16 */
@@ -241,6 +253,18 @@ int main(void) {
     if (player.entity_id != 120 || player.team != 1) {
         fprintf(stderr, "abi-smoke: the player id reads entity %d team %d\n",
                 (int)player.entity_id, (int)player.team);
+        zdtd_destroy(world);
+        return 1;
+    }
+
+    /* The remove body: entityId i32 | reason u8. */
+    uint8_t remove_body[5] = {0};
+    remove_body[0] = 0x7A; /* entity 122 */
+    remove_body[4] = 2;    /* killed */
+    zdtd_removed removed;
+    if (zdtd_entity_remove_parse(remove_body, sizeof remove_body, &removed) != 1 ||
+        removed.entity_id != 122 || removed.reason != 2) {
+        fprintf(stderr, "abi-smoke: the remove body does not parse\n");
         zdtd_destroy(world);
         return 1;
     }
