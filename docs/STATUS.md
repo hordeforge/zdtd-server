@@ -1,12 +1,13 @@
 # Status: stock-client join and play path
 
-> **What this is:** the living hub for what actually works today on the V3.3.0 b18 stock-client join and play path, with gate evidence and residual gaps.
+> **What this is:** the living hub for what actually works today on the V3.5.0 b16 stock-client join and play path, with gate evidence and residual gaps.
 
 > **Related:** gaps [GAP_ANALYSIS.md](GAP_ANALYSIS.md) · tasks [WORK_PLAN.md](WORK_PLAN.md) · phases [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) · overview [ARCHITECTURE.md](ARCHITECTURE.md) · wire [wire/PACKAGES.md](wire/PACKAGES.md) · sources [PROVENANCE.md](PROVENANCE.md) · index [INDEX.md](INDEX.md)
 
 **Date pin:** 2026-08-30  
-**Game line:** V 3.x Mono (connected client **V3.3.0 b18**; bundled AssignIds dump is 3.1.0-era, see the refresh item in GAP_ANALYSIS §1a), EAC off  
-**Studied bytes:** the exact stock files the RE pins came from, by sha256 ([PROVENANCE.md](PROVENANCE.md) "Studied bytes"): `Assembly-CSharp.dll` `e16ff9d5…3ad0beb87`, `entityclasses.xml` `5f930212…`, `traders.xml` `b7d18604…`, `buffs.xml` `08345e0d…`. Same version string, different hash = different build = re-pin before trusting value comparisons.
+**Game line:** V 3.x Mono (connected client **V3.5.0 b16**; bundled AssignIds dump is 3.1.0-era, see the refresh item in GAP_ANALYSIS §1a), EAC off
+**Studied bytes:** the exact stock files the RE pins came from, by sha256 ([PROVENANCE.md](PROVENANCE.md) "Studied bytes"): `Assembly-CSharp.dll` `1c29d672…8fe667a`, `entityclasses.xml` `5f930212…`, `traders.xml` `b7d18604…`, `buffs.xml` `4fc3af57…`. Same version string, different hash = different build = re-pin before trusting value comparisons.
+**Wire delta (V3.3.0 -> V3.5.0):** 190 registered ids unchanged from V3.4.0 (`NetPackageDroneRecoveryRequest`/`Response` at 45/46, later ids +2 over b18), `NetPackageAddRemoveBuff` gains a trailing `instigatorItemName` string, handshake strings are `V 3.5.0` / `V.3.50.16`, save record versions unchanged (23/62/6/38/2/20). Grounded in research `docs/releases/changelog-3.5.0.md`.
 **Wire delta (V3.2.0 -> V3.3.0):** package registry 187 -> 184 (six removed: inventory-data and inventory-transaction pairs, lock request and lock response; three added: `NetPackageLockTarget`, `NetPackageSingleSignData`, `NetPackageSignDelete`), `NetPackagePlayerInventory` and `NetPackagePlayerEquipment` carry client-serialized save blobs (b10 per-operation inventory transaction gate gone), 13-slot equipment with backpack, new sign subsystem. Grounded in 7dtd-engine-research `docs/releases/changelog-3.3.0.md`.
 **Validation:** `make check` passes (`zig build test`, fuzz, and
 `lint-architecture: clean`). **Container loot rolls on first open 2026-09-12**:
@@ -784,6 +785,24 @@ The dated snapshots (waves, batches, earlier feature sweeps) are archived in
 [archive/STATUS_HISTORY.md](archive/STATUS_HISTORY.md). They carry the RE citations and measured numbers
 from when they were written; the live record is the entries above and the ledgers.
 
+### Retarget 2026-12-21: V3.3.0 b18 -> V3.5.0 b16
+
+The stock pin moved to V3.5.0 b16 (Steam build 27247313, `Assembly-CSharp.dll`
+sha256 `1c29d672…8fe667a`, 11809792 bytes; research
+[releases/changelog-3.5.0.md](https://github.com/hordeforge/7dtd-engine-research/blob/main/docs/releases/changelog-3.5.0.md)).
+
+- `src/version.zig` and `wire/stock_ids.zig` `VersionInfo` now report
+  `V 3.5.0`, `V.3.50.16` and `(1, 3, 50, 16)`.
+- `wire/stock_ids.zig` `default_mappings`: 188 -> 190 names in stock order;
+  `NetPackageDroneRecoveryRequest`/`Response` at 45/46, later ids +2.
+- `wire/stock_buff.zig` writes and parses the trailing `instigatorItemName`
+  string; pre-b16 peers fail the login compatibility check and PackageIds
+  minor gate before body parsing.
+- Save and on-disk formats unchanged; `lcg` replaces `ftw` in stock console,
+  and `DetermineChunksToLoad` no longer writes per-chunk timestamps.
+
+Still open: GAP rows keep b18 scores; live stock-client playtest on b16 pending.
+
 ### Retarget 2026-10-25: V3.2.0 b10 -> V3.3.0 b18
 
 The stock pin moved to V3.3.0 b18 (Steam build 25661908, `Assembly-CSharp.dll`
@@ -1019,7 +1038,7 @@ zdtd     → Zig dedi, client wire only, no mods
 | Stock TraderData (entity + TraderData v2) | `packages.zig` | primary entries + money |
 | Stock NetPackageChat Global | `packages.zig` | SimpleChat upgraded |
 | Buff set + stack/duration ticks | `ecs/buff.zig`, `ecs/components.zig` | stock EntityBuffs tick order at 20 Hz |
-| AddRemoveBuff + EntityBuffs blob | `wire/stock_buff.zig`, `game.zig` | C2S validated, relay/expiry always duration -1 |
+| AddRemoveBuff + EntityBuffs blob | `wire/stock_buff.zig`, `game.zig` | C2S validated, V3.5.0 trailing instigatorItemName relayed, expiry always duration -1 |
 
 ### Content XML (2026-07-21)
 

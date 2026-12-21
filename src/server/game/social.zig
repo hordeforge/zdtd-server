@@ -15,7 +15,8 @@ const log = @import("../../util/log.zig");
 
 pub fn handleAddRemoveBuff(self: *Game, c: *Client, body: []const u8) !void {
     var name_buf: [packages.stock_buff.max_buff_name]u8 = undefined;
-    const req = packages.stock_buff.parseAddRemoveBuff(body, &name_buf) catch {
+    var item_buf: [packages.stock_buff.max_instigator_item_name]u8 = undefined;
+    const req = packages.stock_buff.parseAddRemoveBuff(body, &name_buf, &item_buf) catch {
         self.harness.counters.inc(.buff_rejects);
         self.harness.counters.inc(.c2s_malformed);
         return;
@@ -49,7 +50,7 @@ pub fn handleAddRemoveBuff(self: *Game, c: *Client, body: []const u8) !void {
         self.harness.counters.inc(.buff_rejects);
         return;
     }
-    try relayBuff(self, c.entity_id, def.name, true, req.instigator_id, c.slot);
+    try relayBuff(self, c.entity_id, def.name, true, req.instigator_id, req.instigator_item_name, c.slot);
 }
 
 pub fn sendBuffSync(self: *Game, peer: *ln_peer.Peer, c: *const Client) !void {
@@ -111,6 +112,7 @@ pub fn sendOwnBuffs(self: *Game, peer: *ln_peer.Peer, c: *const Client) !void {
             .instigator_x = b.instigator_x,
             .instigator_y = b.instigator_y,
             .instigator_z = b.instigator_z,
+            .instigator_item_name = "",
         }) catch {
             self.harness.counters.inc(.encode_errors);
             continue;
@@ -119,7 +121,7 @@ pub fn sendOwnBuffs(self: *Game, peer: *ln_peer.Peer, c: *const Client) !void {
     }
 }
 
-pub fn relayBuff(self: *Game, entity_id: i32, buff_name: []const u8, adding: bool, instigator_id: i32, except_slot: ?usize) !void {
+pub fn relayBuff(self: *Game, entity_id: i32, buff_name: []const u8, adding: bool, instigator_id: i32, instigator_item_name: []const u8, except_slot: ?usize) !void {
     const b = packages.stock_buff.buildAddRemoveBuffBody(&self.body_buf, .{
         .entity_id = entity_id,
         .name = buff_name,
@@ -129,6 +131,7 @@ pub fn relayBuff(self: *Game, entity_id: i32, buff_name: []const u8, adding: boo
         .instigator_x = 0,
         .instigator_y = 0,
         .instigator_z = 0,
+        .instigator_item_name = instigator_item_name,
     }) catch {
         self.harness.counters.inc(.encode_errors);
         return;
@@ -148,7 +151,7 @@ pub fn broadcastBuffExpiries(self: *Game, r: *const ecs.TickResult) !void {
     while (i < r.buff_expired_n) : (i += 1) {
         const ex = r.buff_expired[i];
         const def = self.buffs.byId(ex.def_id) orelse continue;
-        try relayBuff(self, ex.entity_id, def.name, false, -1, null);
+        try relayBuff(self, ex.entity_id, def.name, false, -1, "", null);
         // onSelfBuffRemove on duration expiry, before Finish (stock order):
         // the buff tick reaps the slot the same tick it flags it, so the
         // survival remove pass never sees expired buffs. Without this the

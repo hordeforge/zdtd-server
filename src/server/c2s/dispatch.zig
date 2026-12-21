@@ -57,6 +57,9 @@ pub fn handlePackage(self: *Game, c: *Client, peer: *ln_peer.Peer, id: u16, body
         self.harness.counters.inc(.c2s_noop);
         return;
     }
+    // NetPackageDroneRecoveryRequest reaches no arm: zdtd keeps no drone
+    // session state to recover, and it never emits NetPackageDroneRecoveryResponse
+    // (DIVERGENCES 3).
     self.harness.counters.inc(.c2s_unhandled);
     const un = self.harness.counters.get(.c2s_unhandled);
     log.warnEvery(un, "unhandled C2S pkg={s} local_id={d} n={d}\n", .{ name, peer.local_id, un });

@@ -622,7 +622,7 @@ pub fn addCatalogBuff(self: *Game, entity_id: i32, ps: ecs.Slot, name: []const u
         .update_rate_ticks = def.update_rate_ticks,
         .remove_on_death = def.remove_on_death,
     }, ecs.buff.duration_from_class, instigator_id, 0, 0, 0);
-    game_social.relayBuff(self, entity_id, def.name, true, instigator_id, null) catch {};
+    game_social.relayBuff(self, entity_id, def.name, true, instigator_id, "", null) catch {};
     // Mobs run no survival pass, so their start rows fire here (players
     // cover start rows there; firing here too would double-apply).
     if (!self.sim.mask[ps].player) {

@@ -100,21 +100,21 @@ pub const PackageName = enum {
     NetPackageQuestObjectiveUpdate,
 ```
 
-The matching `default_mappings` array (`src/wire/stock_ids.zig:61`) has 191 names (`docs/wire/PACKAGES.md:10`). Ids are dynamic per AGENTS rule 4, so no numeric id may be treated as stable across game versions or builds; the array index is a server-side choice that the client adopts by reading the advertised list. `default_mappings` is advertised verbatim at join (`src/wire/stock_ids.zig:304` writes the mapping table; call site `src/server/game/net_handlers.zig:54`), and it is also the inbound decode table: the dispatch entry point rejects any id at or above the list length and otherwise takes the name from the same index (`src/server/c2s/dispatch.zig:20`, `src/server/c2s/dispatch.zig:25`). There is no per-peer inbound map in this reading; only the outbound id is looked up per send.
+The matching `default_mappings` array (`src/wire/stock_ids.zig:63`) has 190 names in the V3.5.0 stock registration order (`docs/wire/PACKAGES.md:10`). Ids are dynamic per AGENTS rule 4, so no numeric id may be treated as stable across game versions or builds; the array index is the server-advertised order the client adopts by reading the list. `default_mappings` is advertised verbatim at join (`src/wire/stock_ids.zig:306` writes the mapping table; call site `src/server/game/net_handlers.zig:54`), and it is also the inbound decode table: the dispatch entry point rejects any id at or above the list length and otherwise takes the name from the same index (`src/server/c2s/dispatch.zig:20`, `src/server/c2s/dispatch.zig:25`). There is no per-peer inbound map in this reading; only the outbound id is looked up per send.
 
-A duplicated name is a wire fault, not a typo: `StaticStringMap` would keep one entry and shift every later id. The build rejects it at compile time (`src/wire/stock_ids.zig:255`). `id_map` is built with `initComptime`, so `idOf` cannot allocate (`src/wire/stock_ids.zig:272`).
+A duplicated name is a wire fault, not a typo: `StaticStringMap` would keep one entry and shift every later id. The build rejects it at compile time (`src/wire/stock_ids.zig:256`). `id_map` is built with `initComptime`, so `idOf` cannot allocate (`src/wire/stock_ids.zig:276`).
 
-The advertised version triple is pinned to the 3.3.0 wire and must agree with the login gate (`src/wire/stock_ids.zig:279`):
+The advertised version triple is pinned to the 3.5.0 wire and must agree with the login gate (`src/wire/stock_ids.zig:280`):
 
 ```zig
 pub const VersionInfo = struct {
     release_type: u8 = 1,
     major: i32 = 3,
-    /// Raw Minor for the 3.3.0 wire (changelog-3.3.0 §4.2: Constants..cctor
-    /// becomes (1, 3, 30, 18), so minor 20->30 and build 10->18;
-    /// version.zig `stock_wire_gsi_version` = "V.3.30.18").
-    minor: i32 = 30,
-    build: i32 = 18,
+    /// Raw Minor for the 3.5.0 wire (changelog-3.5.0 §4: Constants..cctor
+    /// becomes (1, 3, 50, 16), so minor 30->50 and build 18->16;
+    /// version.zig `stock_wire_gsi_version` = "V.3.50.16").
+    minor: i32 = 50,
+    build: i32 = 16,
 ```
 
 A name absent from the registry returns `null` from `idOf`, and send helpers fail closed rather than inventing an id (`src/server/game/send_extra.zig:21`).
@@ -148,7 +148,7 @@ Parse-side entry points live in the same modules as their builders, with the sam
 | `stock_sign.zig` | `NetPackageSignDataResponse` batches: `writeSignData`, `buildSignDataResponseBatch`, capped at 48 KiB per batch (`src/wire/stock_sign.zig:21`, `src/wire/stock_sign.zig:148`, `src/wire/stock_sign.zig:15`) |
 | `stock_party.zig` | `NetPackagePartyActions` / `PartyData` / `SharedPartyKill`: `buildActionsBody`, `buildDataBody`, `buildSharedKillBody`, `readActions` (`src/wire/stock_party.zig:62`, `src/wire/stock_party.zig:85`, `src/wire/stock_party.zig:111`) |
 | `stock_xp.zig` | Progression bodies: `buildAddExpClientBody`, `buildAddScoreBody`, `buildPlayerStatsBody`, `buildEntitySetSkillLevelBody` (`src/wire/stock_xp.zig:26`, `src/wire/stock_xp.zig:224`, `src/wire/stock_xp.zig:102`, `src/wire/stock_xp.zig:248`) |
-| `stock_buff.zig` | `NetPackageAddRemoveBuff` and the `EntityBuffs` blob: `buildAddRemoveBuffBody`, `writeEntityBuffs`, `parseAddRemoveBuff` (`src/wire/stock_buff.zig:100`, `src/wire/stock_buff.zig:60`, `src/wire/stock_buff.zig:116`) |
+| `stock_buff.zig` | `NetPackageAddRemoveBuff` and the `EntityBuffs` blob: `buildAddRemoveBuffBody`, `writeEntityBuffs`, `parseAddRemoveBuff` (`src/wire/stock_buff.zig:111`, `src/wire/stock_buff.zig:64`, `src/wire/stock_buff.zig:130`) |
 | `stock_nameid.zig` | The `NameIdMapping` blob carried by `NetPackageIdMapping`: `measure` then `write`, both iterator based and allocation free (`src/wire/stock_nameid.zig:82`, `src/wire/stock_nameid.zig:102`) |
 | `platform_user.zig` | `PlatformUserIdentifierAbs` codec used by every package or tile entity carrying an identity: `read`, `skip`, `write`, and the fixed `Stored` record (`src/wire/platform_user.zig:72`, `src/wire/platform_user.zig:89`, `src/wire/platform_user.zig:105`) |
 | `te_types.zig` | Stock `TileEntityType` discriminants plus `isStorageLike` / `isSignLike` (`src/wire/te_types.zig:7`, `src/wire/te_types.zig:33`) |
@@ -188,7 +188,7 @@ pub const DecoObj = struct {
 };
 ```
 
-Stock's `DecoObject::Write` packs the position into a `u64` through `vector3iToU64`, which is why six fields occupy 17 bytes (`src/wire/stock_deco.zig:52`). The buff value record (`src/wire/stock_buff.zig:23`, comments trimmed here):
+Stock's `DecoObject::Write` packs the position into a `u64` through `vector3iToU64`, which is why six fields occupy 17 bytes (`src/wire/stock_deco.zig:52`). The buff value record (`src/wire/stock_buff.zig:27`, comments trimmed here):
 
 ```zig
 pub const BuffValueWire = struct {
@@ -204,7 +204,7 @@ pub const BuffValueWire = struct {
 };
 ```
 
-The version written is 3 (`src/wire/stock_buff.zig:11`), and the cvar section of the blob is written empty because zdtd holds no cvars (`src/wire/stock_buff.zig:49`).
+The version written is 3 (`src/wire/stock_buff.zig:11`), and the cvar section of the blob is written empty because zdtd holds no cvars (`src/wire/stock_buff.zig:64`).
 
 ## Fail-closed encode rules
 

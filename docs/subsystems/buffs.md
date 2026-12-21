@@ -83,7 +83,7 @@ pub const Def = struct {
 };
 ```
 
-When the buff is already active, the stack type decides what happens instead of a second instance: `ignore` clears a pending removal and leaves the timer alone, `duration` extends by whatever is left floored at the class duration, `effect` increments the stack multiplier with a saturating add, and `replace` restarts the timer (`src/ecs/buff.zig:54`). A new instance takes the first free slot or reports `no_slot` (`src/ecs/buff.zig:29`, `:72`). A wire duration of `-1` means "use the buff's own class duration" (`src/ecs/buff.zig:17`), and the server always sends `-1` because any value at or above zero retunes the client's shared `BuffClass` for every entity for the rest of the session (`src/wire/stock_buff.zig:87`). `remove` only sets the removal flag; the next tick does the deleting, as stock does (`src/ecs/buff.zig:92`).
+When the buff is already active, the stack type decides what happens instead of a second instance: `ignore` clears a pending removal and leaves the timer alone, `duration` extends by whatever is left floored at the class duration, `effect` increments the stack multiplier with a saturating add, and `replace` restarts the timer (`src/ecs/buff.zig:54`). A new instance takes the first free slot or reports `no_slot` (`src/ecs/buff.zig:29`, `:72`). A wire duration of `-1` means "use the buff's own class duration" (`src/ecs/buff.zig:17`), and the server always sends `-1` because any value at or above zero retunes the client's shared `BuffClass` for every entity for the rest of the session (`src/wire/stock_buff.zig:93`). `remove` only sets the removal flag; the next tick does the deleting, as stock does (`src/ecs/buff.zig:92`).
 
 The tick runs the stock order in one pass: drop invalid instances, raise `remove` from `finished`, fire and delete flagged removals, skip paused and dead entities, mark `started` on the first live tick, advance the duration, then expire at `DurationMax` (`src/ecs/buff.zig:118`).
 
@@ -192,7 +192,7 @@ What is incomplete is the triggered-effects virtual machine, and `docs/GAP_ANALY
 
 ## Wire bodies and the C2S path
 
-Three shapes cross the wire. The `EntityBuffs` blob is a version byte, a `u16` count, one `BuffValue` per active buff, then a `u16` cvar count with string and `f32` pairs; zdtd holds no cvars, so that section is written empty, which the file argues is a legal output of stock's own filter rather than a shape stock never emits (`src/wire/stock_buff.zig:49`). One `BuffValue` is exactly the sim's instance fields (`src/wire/stock_buff.zig:23`):
+Three shapes cross the wire. The `EntityBuffs` blob is a version byte, a `u16` count, one `BuffValue` per active buff, then a `u16` cvar count with string and `f32` pairs; zdtd holds no cvars, so that section is written empty, which the file argues is a legal output of stock's own filter rather than a shape stock never emits (`src/wire/stock_buff.zig:64`). One `BuffValue` is exactly the sim's instance fields (`src/wire/stock_buff.zig:27`):
 
 ```zig
 pub const BuffValueWire = struct {
@@ -209,7 +209,7 @@ pub const BuffValueWire = struct {
 };
 ```
 
-The blob is version 3; version 2 wrote `updateTicks` as a byte and had no instigator position, and v3 is the only version zdtd emits (`src/wire/stock_buff.zig:9`). `writeEntityBuffs` builds it into the caller's buffer, and `buildEntityStatsBuffBody` wraps it as an entity id, a length and the bytes for `NetPackageEntityStatsBuff`, which is unreliable in stock and applied only to remote entities (`src/wire/stock_buff.zig:60`, `:69`). The direct path is `NetPackageAddRemoveBuff`, which is reliable and the only server-to-client package that touches a client's own buffs (`src/wire/stock_buff.zig:80`):
+The blob is version 3; version 2 wrote `updateTicks` as a byte and had no instigator position, and v3 is the only version zdtd emits (`src/wire/stock_buff.zig:11`). `writeEntityBuffs` builds it into the caller's buffer, and `buildEntityStatsBuffBody` wraps it as an entity id, a length and the bytes for `NetPackageEntityStatsBuff`, which is unreliable in stock and applied only to remote entities (`src/wire/stock_buff.zig:64`, `:76`). The direct path is `NetPackageAddRemoveBuff`, which is reliable and the only server-to-client package that touches a client's own buffs (`src/wire/stock_buff.zig:84`):
 
 ```zig
 pub const AddRemoveBuff = struct {
@@ -226,12 +226,16 @@ pub const AddRemoveBuff = struct {
     instigator_x: i32,
     instigator_y: i32,
     instigator_z: i32,
+    /// V3.5.0 b16 trailing field: the triggering item's internal name from
+    /// MinEventActionAddBuff (read by EntityPlayer.Kill for CauseOfDeathItemId).
+    /// Empty when the buff did not come from an item.
+    instigator_item_name: []const u8 = "",
 };
 ```
 
-`parseAddRemoveBuff` reads the same order off untrusted input, bounds-checking every field and capping the name through the caller's buffer (`src/wire/stock_buff.zig:113`). The C2S route is registered with the other social packages in the quest-domain handler, then delegated to `handleAddRemoveBuff` (`src/server/c2s/quest_buff.zig:16`, `:374`). That handler parses the body, rejects a malformed one and a body whose entity id is not the sender's, increments the buff-reject counter, then resolves the name through the catalog and refuses an unknown name rather than inventing a def (`src/server/game/social.zig:15`, `:20`, `:25`). A successful add or remove is relayed to every other peer through one function, which is also the single place the server applies, drops or clears a buff, so hooking it gives an observer the whole set rather than the one path that happened to be wired (`src/server/game/social.zig:121`, `:136`).
+`parseAddRemoveBuff` reads the same order off untrusted input, bounds-checking every field and capping the buff name and instigator item name through caller buffers (`src/wire/stock_buff.zig:130`). The C2S route is registered with the other social packages in the quest-domain handler, then delegated to `handleAddRemoveBuff` (`src/server/c2s/quest_buff.zig:16`, `:374`). That handler parses the body, rejects a malformed one and a body whose entity id is not the sender's, increments the buff-reject counter, then resolves the name through the catalog and refuses an unknown name rather than inventing a def (`src/server/game/social.zig:16`, `:19`, `:25`, `:29`). A successful add or remove is relayed to every other peer through one function, preserving the V3.5.0 `instigatorItemName` on C2S adds and sending empty on server-originated ones; that function is also the single place the server applies, drops or clears a buff, so hooking it gives an observer the whole set rather than the one path that happened to be wired (`src/server/game/social.zig:124`, `:139`).
 
-Two rejoin paths exist because the player data file's buff section is written empty in the fresh form. `sendBuffSync` sends a `NetPackageEntityStatsBuff` per other player with a non-empty blob (`src/server/game/social.zig:54`), and `sendOwnBuffs` sends one adding `AddRemoveBuff` per active buff of the joining player, without which the client's icons vanish on rejoin even though the server kept the state (`src/server/game/social.zig:93`). Both build from the same instance fields, and the wire tests assert the encoder against hand-built byte arrays taken from the client IL rather than against the decoder, which is what pins the field order (`src/wire/stock_buff.zig:135`, `:147`).
+Two rejoin paths exist because the player data file's buff section is written empty in the fresh form. `sendBuffSync` sends a `NetPackageEntityStatsBuff` per other player with a non-empty blob (`src/server/game/social.zig:56`), and `sendOwnBuffs` sends one adding `AddRemoveBuff` per active buff of the joining player, without which the client's icons vanish on rejoin even though the server kept the state (`src/server/game/social.zig:101`). Both build from the same instance fields, and the wire tests assert the encoder against hand-built byte arrays taken from the client IL rather than against the decoder, which is what pins the field order (`src/wire/stock_buff.zig:150`, `:224`).
 
 ## See also
 

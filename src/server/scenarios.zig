@@ -338,6 +338,43 @@ test "scenario pre-login world package is rejected by production dispatch" {
     try std.testing.expectEqual(before, try g.world.blockWorld(x, y, z));
 }
 
+test "scenario login rejects pre-V3.5 peer compatibility versions" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const world_dir = try test_tmp.rootOf(&tmp);
+    var gpa_impl = std.heap.DebugAllocator(.{}){};
+    defer _ = gpa_impl.deinit();
+    const gpa = gpa_impl.allocator();
+    const g = try game_mod.Game.create(gpa, world_dir, 0);
+    defer g.destroy();
+
+    const old_versions = [_][]const u8{ "V 3.4.0", "V 3.3.0" };
+    const rejects_before = g.harness.counters.get(.c2s_version_rejects);
+    const fails_before = g.harness.counters.get(.join_fail);
+    for (old_versions, 0..) |old_ver, i| {
+        const peer = &g.net.peers[i];
+        peer.* = .{ .alive = true, .local_id = @intCast(i + 1), .authenticated = true };
+        const c = g.clientFor(peer) orelse return error.TestUnexpectedResult;
+        c.authed_challenge = true;
+        var body_buf: [256]u8 = undefined;
+        var w: wire_binary.Writer = .{ .buf = &body_buf };
+        try w.writeString("OldPeer");
+        try platform_user.write(&w, null);
+        try w.writeString("");
+        try platform_user.write(&w, null);
+        try w.writeString("");
+        try w.writeString(old_ver);
+        try w.writeString(old_ver);
+        try w.writeU64(0);
+        var frame_buf: [512]u8 = undefined;
+        try g.onData(peer, try packages.framed(&frame_buf, "NetPackagePlayerLogin", w.written()));
+        try std.testing.expect(!peer.alive);
+    }
+    try std.testing.expectEqual(rejects_before + old_versions.len, g.harness.counters.get(.c2s_version_rejects));
+    try std.testing.expectEqual(fails_before + old_versions.len, g.harness.counters.get(.join_fail));
+    std.debug.print("PASS login-version: pre-3.5 compatibility versions rejected\n", .{});
+}
+
 test "scenario two-peer motion: B receives A PosAndRot" {
     io_fs.mkdirPath("worlds");
     freshScenarioDir("worlds/zdtd_sc_motion");
@@ -2420,6 +2457,7 @@ test "scenario rejoin restores the player's own buffs via AddRemoveBuff" {
         .instigator_x = 0,
         .instigator_y = 0,
         .instigator_z = 0,
+        .instigator_item_name = "gunHandgunT1Pistol",
     });
     try g.injectFramed(c1, try packages.framed(&fbuf, "NetPackageAddRemoveBuff", add));
     const ps = g.sim.playerByPeer(c1.slot).?;
@@ -7567,6 +7605,7 @@ test "scenario buff add relays to observers and expires on the server clock" {
         .instigator_x = 0,
         .instigator_y = 0,
         .instigator_z = 0,
+        .instigator_item_name = "gunHandgunT1Pistol",
     });
     cap_a.clear();
     cap_b.clear();
@@ -7582,8 +7621,10 @@ test "scenario buff add relays to observers and expires on the server clock" {
     const pkg_id = packages.idOf("NetPackageAddRemoveBuff").?;
     const relayed = cap_b.findPkgIdEntity(pkg_id, ca.entity_id) orelse return error.NoRelay;
     var name_buf: [64]u8 = undefined;
-    const parsed = try packages.stock_buff.parseAddRemoveBuff(relayed, &name_buf);
+    var item_buf: [64]u8 = undefined;
+    const parsed = try packages.stock_buff.parseAddRemoveBuff(relayed, &name_buf, &item_buf);
     try std.testing.expectEqualStrings("buffShocked", parsed.name);
+    try std.testing.expectEqualStrings("gunHandgunT1Pistol", parsed.instigator_item_name);
     try std.testing.expect(parsed.adding);
     // Never a concrete duration: that would retune the shared BuffClass on B.
     try std.testing.expectEqual(@as(f32, -1), parsed.duration);
@@ -7610,7 +7651,7 @@ test "scenario buff add relays to observers and expires on the server clock" {
     try std.testing.expect(g.sim.buffs[ps].find(def_id) == null);
 
     const gone_a = cap_a.findPkgIdEntity(pkg_id, ca.entity_id) orelse return error.NoExpiry;
-    const gone = try packages.stock_buff.parseAddRemoveBuff(gone_a, &name_buf);
+    const gone = try packages.stock_buff.parseAddRemoveBuff(gone_a, &name_buf, &item_buf);
     try std.testing.expect(!gone.adding);
     try std.testing.expectEqualStrings("buffShocked", gone.name);
     try std.testing.expect(cap_b.findPkgIdEntity(pkg_id, ca.entity_id) != null);
@@ -7644,7 +7685,7 @@ test "scenario buff add relays to observers and expires on the server clock" {
     try g.injectFramed(ca, try packages.framed(&frame_buf, "NetPackageRequestToSpawnPlayer", &spawn_req));
     try std.testing.expect(g.sim.buffs[ps].find(def_id) == null);
     const death_pkg = cap_b.findPkgIdEntity(pkg_id, ca.entity_id) orelse return error.NoDeathBuffRemoval;
-    const cleared = try packages.stock_buff.parseAddRemoveBuff(death_pkg, &name_buf);
+    const cleared = try packages.stock_buff.parseAddRemoveBuff(death_pkg, &name_buf, &item_buf);
     try std.testing.expect(!cleared.adding);
     try std.testing.expectEqualStrings("buffShocked", cleared.name);
 
@@ -7689,7 +7730,7 @@ test "scenario buff add relays to observers and expires on the server clock" {
     try g.step();
     try std.testing.expect(g.sim.buffs[ps2].find(def_id) == null);
     const drop_pkg = cap_b.findPkgIdEntity(pkg_id, ca.entity_id) orelse return error.NoBuffRemovalRelay;
-    const dropped = try packages.stock_buff.parseAddRemoveBuff(drop_pkg, &name_buf);
+    const dropped = try packages.stock_buff.parseAddRemoveBuff(drop_pkg, &name_buf, &item_buf);
     try std.testing.expect(!dropped.adding);
     try std.testing.expectEqualStrings("buffShocked", dropped.name);
 

@@ -7,7 +7,7 @@ Related: [WIRE_CHUNK.md](WIRE_CHUNK.md) · [INVENTORY.md](INVENTORY.md) · [WIRE
 Direction: ToServer=client→server (server MUST handle), ToClient=server→client
 (server may send), Both=either. `handled` = a dispatch arm in `c2s/*` (the join/move/inv/quest/misc domains, formerly game.zig onData);
 **Totals:** 190 stock catalog rows; 33 ToServer (all handled); handled cases 72 (snapshot) / **86 live dispatch arms**; S2C emitted 46 (snapshot) / **80 live S2C names** (sendGame* 54 ∪ broadcast* 41, counted 2026-08-29).  
-**Join map:** `packages.default_mappings` has **188** names (runtime `package_maps=188`; the V3.3.0 b18 retarget 2026-10-25 dropped the six packages the release removed (InventoryDataRequest/Response, InventoryTransactionRequest/Response, LockRequest, LockResponse) and added the three it gained (LockTarget, SingleSignData, SignDelete), so 191 -> 188. Stock registers 184; the four extra names (NetPackageDroneDataSync, NetPackageDroneParticleEffect, NetPackageLight, NetPackageTreeFade - all real concrete NetPackage subclasses the client's `knownPackageTypes` knows) are advertised on top, and the client accepts them because they are concrete types). A stock client rejects unknown names with EKickReason 18.
+**Join map:** `packages.default_mappings` has **190** names in the V3.5.0 b16 stock registration order (ids 0..189), from the measured V3.4.0 b10 table (`../7dtd-engine-research/workspace/outputs/wire/netpackage-ids-v3.4.0.json`); V3.5.0 keeps the same registration walk and order (`changelog-3.5.0.md` §3). V3.4.0 added `NetPackageDroneRecoveryRequest`/`Response` at 45/46, shifting every later id +2 above V3.3.0 b18; the b18 retarget had dropped six removed packages and added `LockTarget`, `SingleSignData` and `SignDelete` (191 -> 188). The four nested concrete classes (`NetPackageDroneDataSync`, `NetPackageDroneParticleEffect`, `NetPackageLight`, `NetPackageTreeFade`) are registered by short name. A stock client rejects unknown names with EKickReason 18.
 `sent` = zdtd emits it S2C. `?` direction = unknown in the parity snapshot
 (R/E-unknown; not yet confirmed C2S - the dispatch audit confirmed every
 `ToServer` row is handled by `src/server/c2s/*`, and the `?` rows are the
@@ -35,6 +35,14 @@ grounded in `7dtd-engine-research/docs/releases/changelog-3.2.0.md`:
 | `NetPackageConfirmSpawnEntity` | New (spawn ack, `packages.zig` name map) |
 | `NetPackageEntityCreationData` | Tail gains `requestedBy`/`requestKey` |
 | `ItemValue.Activated` | Bool → `Flags` bitfield (wire-compatible; `stock_inv.zig`) |
+
+## V3.5.0 b16 wire delta
+
+`NetPackageAddRemoveBuff` gains a trailing `instigatorItemName` string after
+`instigatorPos`; the package id table stays 190 names in the same order as
+V3.4.0. The handshake tuple is `(1, 3, 50, 16)`, so a pre-b16 peer is rejected
+at login and PackageIds minor check (and would otherwise desync on the buff
+body length). `lcg` replaces the removed `ftw` console command.
 
 | Package | Dir | Handled(C2S) | Sent(S2C) | read wire (head) |
 |---|---|---|---|---|

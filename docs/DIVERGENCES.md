@@ -433,6 +433,7 @@ so the stock client never sends them to us.
 | `NetPackageDiscordIdMappings` | Discord rich presence; no sim effect |
 | `NetPackageLobbyRegisterClient` | Matchmaking lobby; a self-hosted dedi does not join one |
 | `NetPackageInventoryKeepOpen` | Stock's own dedi handler is a thin unused path (RE `protocol-packages.md`) |
+| NetPackageDroneRecoveryRequest | Stock V3.4.0+ drone recovery handshake; zdtd keeps no drone session state to recover and never emits NetPackageDroneRecoveryResponse |
 | Trader dialog chrome (`XUiC_DialogWindowGroup`, `dialogs.xml`) | Greeting, voice, and radial commands are client-local; a dedicated process has no dialog SM. Trading is lock + `traders.xml` |
 
 ## 3b. Registry coverage audit (2026-09-02)
@@ -965,6 +966,11 @@ Not wire-visible; these are zdtd's own admin console and config.
   identity in an operator-visible list.
 - The blood-moon frequency `0` disable is a zdtd policy addition; stock has no
   such value.
+- Stock V3.5.0's `lcg` (alias `logChunkGenerationState`, client-executable flag
+  true) replaces the removed `ftw` command. zdtd's admin console is server-only
+  and implements neither, so both return unknown command; its chunk logs do not
+  mirror stock's client-side generation diagnostics, and the
+  `DetermineChunksToLoad` timestamp removal has no zdtd counterpart.
 
 ## 5. Not divergences
 
@@ -999,6 +1005,11 @@ Recorded because they are easy to mistake for one:
   runs that same expression, so this is stock fidelity, not a policy choice
   (the serverconfig range still allows 10..1200; an operator who wants a slow
   day should stay at or under 400, where the rate is 1 tick/s).
+- **V3.5.0 buff layout and peer gate.** `NetPackageAddRemoveBuff` carries the
+  trailing `instigatorItemName` string (relayed on C2S adds, empty on
+  server-originated adds and removals), and the exact compatibility version and
+  PackageIds minor gate reject pre-b16 peers before the body-length mismatch
+  can desync them.
 
 ## 6. World-clock sim policy
 

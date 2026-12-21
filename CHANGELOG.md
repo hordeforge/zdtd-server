@@ -5,6 +5,15 @@ and compatibility rules in [docs/RELEASES.md](docs/RELEASES.md).
 
 ## [Unreleased]
 
+### Added
+
+- **Stock V3.5.0 b16 wire.** Retargeted the wire pin to stock 7DTD V3.5.0 b16
+  (`(1, 3, 50, 16)`): handshake strings move to `V 3.5.0` and `V.3.50.16`, the
+  negotiated id table uses the measured 190 stock ids in registration order
+  (`NetPackageDroneRecoveryRequest`/`Response` at 45/46, later ids +2 over
+  b18), and `NetPackageAddRemoveBuff` writes and parses the trailing
+  `instigatorItemName` string while pre-b16 peers are rejected at login.
+
 ### Fixed
 
 - **Sign library trust gaps closed.** A `NetPackageSingleSignData` upload is
@@ -2268,4 +2277,3 @@ and compatibility rules in [docs/RELEASES.md](docs/RELEASES.md).
   now rate-gated on the same block/inventory tokens as SetBlock, closing an
   unmetered bandwidth-amplification path where one client packet fanned out
   to every nearby or connected peer.
-

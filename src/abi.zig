@@ -847,7 +847,7 @@ test "a login body parses back with its name, versions and discord id" {
     w.writeAll(&[_]u8{0}) catch unreachable; // native token: empty string
     w.writeAll(&[_]u8{0}) catch unreachable; // crossplatform identity: null
     w.writeAll(&[_]u8{0}) catch unreachable; // cross token: empty string
-    for ([_][]const u8{ "V 3.3.0", "V.3.30.18" }) |text| {
+    for ([_][]const u8{ "V 3.5.0", "V.3.50.16" }) |text| {
         w.writeByte(@intCast(text.len)) catch unreachable;
         w.writeAll(text) catch unreachable;
     }
@@ -857,8 +857,8 @@ test "a login body parses back with its name, versions and discord id" {
     var login: Login = undefined;
     try std.testing.expectEqual(@intFromEnum(Status.ok), zdtd_login_parse(body.ptr, body.len, &login));
     try std.testing.expectEqualStrings(name, login.name[0..login.name_length]);
-    try std.testing.expectEqualStrings("V 3.3.0", login.version[0..login.version_length]);
-    try std.testing.expectEqualStrings("V.3.30.18", login.comp_version[0..login.comp_version_length]);
+    try std.testing.expectEqualStrings("V 3.5.0", login.version[0..login.version_length]);
+    try std.testing.expectEqualStrings("V.3.50.16", login.comp_version[0..login.comp_version_length]);
     try std.testing.expectEqual(@as(u64, 0x8877665544332211), login.discord_user_id);
 }
 
@@ -930,13 +930,13 @@ pub export fn zdtd_package_ids_build(
 
 test "the package ids body names every advertised package in id order" {
     var buf: [16384]u8 = undefined;
-    const n = zdtd_package_ids_build(1, 3, 30, 18, &buf, buf.len);
+    const n = zdtd_package_ids_build(1, 3, 50, 16, &buf, buf.len);
     try std.testing.expect(n > 0);
     var r: @import("wire/binary.zig").Reader = .{ .data = buf[0..n] };
     try std.testing.expectEqual(@as(u8, 1), try r.readByte());
     try std.testing.expectEqual(@as(i32, 3), try r.readI32());
-    try std.testing.expectEqual(@as(i32, 30), try r.readI32());
-    try std.testing.expectEqual(@as(i32, 18), try r.readI32());
+    try std.testing.expectEqual(@as(i32, 50), try r.readI32());
+    try std.testing.expectEqual(@as(i32, 16), try r.readI32());
     const count = try r.readI32();
     try std.testing.expectEqual(@as(i32, @intCast(stock_ids.default_mappings.len)), count);
     var name_buf: [256]u8 = undefined;
@@ -950,7 +950,7 @@ test "the package ids body names every advertised package in id order" {
 
     // A buffer that cannot hold the names is refused by size, not truncated.
     var tiny: [16]u8 = undefined;
-    try std.testing.expectEqual(@as(usize, 0), zdtd_package_ids_build(1, 3, 30, 18, &tiny, tiny.len));
+    try std.testing.expectEqual(@as(usize, 0), zdtd_package_ids_build(1, 3, 50, 16, &tiny, tiny.len));
     var msg: [256]u8 = undefined;
     const msg_len = zdtd_last_error(&msg, msg.len);
     try std.testing.expect(std.mem.indexOf(u8, msg[0..msg_len], "do not fit") != null);

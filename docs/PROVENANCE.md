@@ -32,18 +32,22 @@ Three buckets (from AGENTS.md rule 15 + the hardcode-audit method):
 | **R** | Stock behavior/wire reproduced from **RE** | The row cites the `../7dtd-engine-research/docs` narrative (IL-verified) or bundled dump that specifies it; fix code to match RE, never the reverse |
 | **Z** | zdtd-owned policy / engineering | No stock counterpart; explicitly not a provenance claim; operator-tunable where it changes behavior (zdtd.toml / serverconfig) |
 
-Citation forms: `Data/Config/<file>.xml <element>` (stock data), `../7dtd-engine-research/docs/<doc>.md §N` (RE narrative), `asm.il <offset>` (dump line). The stock pin is **V3.3.0 b18**; see `src/version.zig`.
+Citation forms: `Data/Config/<file>.xml <element>` (stock data), `../7dtd-engine-research/docs/<doc>.md §N` (RE narrative), `asm.il <offset>` (dump line). The stock pin is **V3.5.0 b16**; see `src/version.zig`.
 
 **Studied bytes:** the RE values above were read from one exact stock install, identified by sha256 (a TFP re-release can keep the version string and change bytes, so the version alone does not identify the build). Machine-readable copies: research `tools/data/stock_facts.json` (`source_identity`) and `tools/data/xml_pins.json` (`source_identity`).
 
 | File | sha256 | Bytes |
 |---|---|---:|
-| `7DaysToDieServer_Data/Managed/Assembly-CSharp.dll` (V3.3.0 b18) | `e16ff9d539b8fbf64904c0bc090d502286a62464742a9396f0455936ad0beb87` | 11697152 |
+| `7DaysToDieServer_Data/Managed/Assembly-CSharp.dll` (V3.5.0 b16) | `1c29d6724fb11d904658e9b3a866243f160f1810b9e2a4d4d861612a48fe667a` | 11809792 |
 | `Data/Config/entityclasses.xml` | `5f930212bd315039a641841a571938f5f5aa855178e1859b3e6f5f1d05e79061` | 415836 |
 | `Data/Config/traders.xml` | `b7d1860484d9de625b2ec3e01714ce785ca947b4008dd19d5ebfffd10765caf4` | 67126 |
-| `Data/Config/buffs.xml` | `08345e0d43aa76f542fc55e3055855e51bfccd0e59d698ddf54f6d3d6886824a` | 1036875 |
+| `Data/Config/buffs.xml` | `4fc3af57207568f9ddc93bffb6f99cbc6cab9054ce80ab86bf809c97991b799d` | 1037406 |
 
-Previous pin (V3.2.0 b10, kept for the history): `Assembly-CSharp.dll`
+Previous pins (kept for the history): V3.4.0 b10 `Assembly-CSharp.dll`
+`00a962dbbb5ef1bb454368322221f9eb4148dc2d548ed2b77244f9bda5ecc167` (11752960);
+V3.3.0 b18 `Assembly-CSharp.dll`
+`e16ff9d539b8fbf64904c0bc090d502286a62464742a9396f0455936ad0beb87` (11697152);
+V3.2.0 b10 `Assembly-CSharp.dll`
 `3737eedc9f143d428a69030317428c45d342be4f11006a46d72bcd7b1d0fc64d` (11610624),
 `entityclasses.xml` `0c95e7330e497a11308b94fb61f85c42d9213a172c8e287d1b6edc3e912db0b0` (414216),
 `traders.xml` `06202f165d4d516fcd771926cb28f61cd5e8b5bfea694a1c1833de31ca40dfcc` (66301),
@@ -474,7 +478,7 @@ because it globs `.zig`.
 | `src/wire/packages.zig` | R | Golden package body builders/parsers for join, motion, damage, spawn, TE. Prefer this facade for all wire/stock_* body modules (and te_types); leaf. parse/buildPickupBlockBody = NetPackagePickupBlock layout (inventories/netpackage-bodies.md); parse/buildSetBlockTexture = NetPackageSetBlockTexture layout; parseItemReload = NetPackageItemReload layout | parsePlayerLogin reads version/compVersion (LongStringNoBuild form) + KickReason.version_mismatch channelFor picks the envelope channel by package name (stock get_Channel set)
 | `src/wire/platform_user.zig` | R | PlatformUserIdentifierAbs wire codec (stock V3.1.0 b14). |
 | `src/wire/root.zig` | R | Wire package layer: binary LE helpers, frames, stock body builders. |
-| `src/wire/stock_buff.zig` | R | Stock buff wire (V3.1.0 b14): NetPackageAddRemoveBuff body and the EntityBuffs blob carried by NetPackageEntityStatsBuff and PlayerDataFile.buffData |
+| `src/wire/stock_buff.zig` | R | Stock buff wire (V3.5.0 b16; EntityBuffs blob V3.1.0 b14): NetPackageAddRemoveBuff body with trailing instigatorItemName and the EntityBuffs blob carried by NetPackageEntityStatsBuff and PlayerDataFile.buffData |
 | `src/wire/stock_damage.zig` | R | Stock NetPackageDamageEntity body (V3.2.0 packed-flags head + 30-field body; RE inventories/netpackage-bodies.md write IL=144, changelog-3.2.0 §3.1). Split out of the packages.zig facade, same builders and golden tests |
 | `src/wire/stock_vehicle.zig` | R | Vehicle bodies (DataSync header, native 13-byte control parse/build). Split out of the packages.zig facade, moved verbatim |
 | `src/wire/stock_gamestats.zig` | R | GameStats bodies (live-override values + persistent blob builder). Split out of the packages.zig facade, same builders and tests |

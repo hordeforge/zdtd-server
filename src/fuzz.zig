@@ -1912,10 +1912,12 @@ fn fuzzAddRemoveBuff(_: void, smith: *std.testing.Smith) !void {
     const input = storage[0..len];
 
     var name_buf: [stock_buff.max_buff_name]u8 = undefined;
-    if (stock_buff.parseAddRemoveBuff(input, &name_buf)) |v| {
+    var item_buf: [stock_buff.max_instigator_item_name]u8 = undefined;
+    if (stock_buff.parseAddRemoveBuff(input, &name_buf, &item_buf)) |v| {
         // The name must fit the caller's buffer and have come out of the body.
         try std.testing.expect(v.name.len <= name_buf.len);
-        try std.testing.expect(v.name.len + 25 <= input.len);
+        try std.testing.expect(v.instigator_item_name.len <= item_buf.len);
+        try std.testing.expect(v.name.len + v.instigator_item_name.len + 26 <= input.len);
     } else |_| {}
 }
 

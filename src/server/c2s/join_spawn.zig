@@ -117,7 +117,7 @@ pub fn handleSpawnPlayer(self: *Game, c: *Client, peer: *ln_peer.Peer, name: []c
                 );
                 for (cleared[0..@min(cleared_n, cleared.len)]) |rm| {
                     const def = self.buffs.byId(rm.def_id) orelse continue;
-                    self.relayBuff(c.entity_id, def.name, false, -1, null) catch {};
+                    self.relayBuff(c.entity_id, def.name, false, -1, "", null) catch {};
                 }
                 // Stock playerMale respawn rows (entityclasses.xml): re-add the
                 // check buffs (survive death anyway, belt-and-braces), the

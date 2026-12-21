@@ -36,12 +36,13 @@ repeats the product version because Zig package metadata requires a literal;
 
 ## Compatibility contract
 
-- **Stock client:** V3.3.0 b18, Mono, EAC off is the current target (the
+- **Stock client:** V3.5.0 b16, Mono, EAC off is the current target (the
   bundled AssignIds dump is still 3.1.0-era; the refresh is tracked in
-  GAP_ANALYSIS §1a). The 3.2.0 login gate is live-verified via loadgen. Other
-  V3.x builds are unsupported until they appear in the tested matrix.
-  Package ids are negotiated, but that does not make changed package bodies
-  compatible.
+  GAP_ANALYSIS §1a). The V3.5.0 login gate is live-verified via loadgen. Other
+  V3.x builds are unsupported: a login compatibility version or PackageIds
+  minor mismatch is rejected, and the `NetPackageAddRemoveBuff` trailing
+  `instigatorItemName` breaks mixed builds. Package ids are negotiated, but
+  that does not make changed package bodies compatible.
 - **Zig:** the minimum supported compiler is
   `build.zig.zon.minimum_zig_version`; raising it requires a minor bump before
   1.0, a major bump after. Release artifacts use the exact compiler in

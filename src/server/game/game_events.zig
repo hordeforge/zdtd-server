@@ -289,7 +289,7 @@ fn removeDeathBuffs(self: *Game, peer_slot: usize, ps: ecs.Slot, exclude_tags: [
         const def_id = e.def_id;
         _ = ecs.buff.remove(set, def_id);
         if (self.buffs.byId(def_id)) |def| {
-            social.relayBuff(self, self.sim.network_id[ps].id, def.name, false, -1, peer_slot) catch {};
+            social.relayBuff(self, self.sim.network_id[ps].id, def.name, false, -1, "", peer_slot) catch {};
         }
     }
 }
@@ -333,5 +333,5 @@ pub fn applyBuff(self: *Game, peer_slot: usize, ps: ecs.Slot, buff_name: []const
         .remove_on_death = def.remove_on_death,
     }, ecs.buff.duration_from_class, -1, 0, 0, 0);
     if (res == .no_slot) return;
-    social.relayBuff(self, self.sim.network_id[ps].id, def.name, true, -1, peer_slot) catch {};
+    social.relayBuff(self, self.sim.network_id[ps].id, def.name, true, -1, "", peer_slot) catch {};
 }

@@ -978,7 +978,7 @@ pub fn tickBlockRadiusEffects(self: *Game) void {
                 .remove_on_death = def.remove_on_death,
             }, ecs.buff.duration_from_class, -1, w.x, w.y, w.z);
             if (res == .added) {
-                game_social.relayBuff(self, cl.entity_id, def.name, true, -1, null) catch {};
+                game_social.relayBuff(self, cl.entity_id, def.name, true, -1, "", null) catch {};
             }
         }
     }
@@ -1038,7 +1038,7 @@ pub fn tickAlwaysOnRadiusEffects(self: *Game) void {
                         .remove_on_death = def.remove_on_death,
                     }, ecs.buff.duration_from_class, -1, bx, by, bz);
                     if (res == .added) {
-                        game_social.relayBuff(self, cl.entity_id, def.name, true, -1, null) catch {};
+                        game_social.relayBuff(self, cl.entity_id, def.name, true, -1, "", null) catch {};
                     }
                 }
             }

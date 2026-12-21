@@ -4865,7 +4865,8 @@ test "the armor-set bonus is granted from xml when the full set is worn" {
         for (pkgs[0..pn]) |p| {
             if (p.id != ar_id) continue;
             var nb: [128]u8 = undefined;
-            const v = wire_stock_buff.parseAddRemoveBuff(p.body, &nb) catch continue;
+            var ib: [128]u8 = undefined;
+            const v = wire_stock_buff.parseAddRemoveBuff(p.body, &nb, &ib) catch continue;
             if (!v.adding and std.mem.eql(u8, v.name, "buffBikerSetBonus")) removes += 1;
         }
     }
@@ -5372,7 +5373,8 @@ test "the check buffs' entered-game rows set their CVars and add their buffs" {
         for (pkgs[0..pn]) |p| {
             if (p.id != ar_id) continue;
             var nb: [128]u8 = undefined;
-            const v = wire_stock_buff.parseAddRemoveBuff(p.body, &nb) catch continue;
+            var ib: [128]u8 = undefined;
+            const v = wire_stock_buff.parseAddRemoveBuff(p.body, &nb, &ib) catch continue;
             if (v.adding and std.mem.eql(u8, v.name, "buffBiomeProgressionCheck")) saw_progression = true;
         }
     }

@@ -1,12 +1,12 @@
 # Gap analysis: what a player can and cannot do on Navezgane
 
-> **What this is:** the full 327-feature inventory for the V3.3.0 b18 stock-client play path (IL citations still name the V3.1.0 dump), with per-feature WORKS/PARTIAL/MISSING scores grounded in IL and stock XML. STATUS remains the hub for what shipped; WORK_PLAN turns the gaps into tasks. **Retarget 2026-10-25 (b18 delta re-audited):** pin moved to V3.3.0 b18. Every row the delta touches is re-audited: the three added packages (LockTarget, SingleSignData, SignDelete) and the four rewired bodies (PlayerInventory/PlayerEquipment blobs, ItemActionEffects SByte, SignDataResponse) plus equipment 13, `give`/`listitems` and generator refuel each carry a landed passing test; the six removed packages (InventoryData/Transaction, LockRequest/Response) are recorded as retired with their behaviour moved to the b18 carriers, and their prose is repointed. Scores stand because b18 changed no behaviour score downward: additions landed tested, removals are retirement, not regression.
+> **What this is:** the full 327-feature inventory for the V3.5.0 b16 stock-client play path (IL citations still name the V3.1.0 dump), with per-feature WORKS/PARTIAL/MISSING scores grounded in IL and stock XML. STATUS remains the hub for what shipped; WORK_PLAN turns the gaps into tasks. **Retarget 2026-12-21:** pin moved to V3.5.0 b16; the registered id table is 190 names in stock order (`NetPackageDroneRecoveryRequest`/`Response` at 45/46, later ids +2 over b18), `NetPackageAddRemoveBuff` carries the trailing `instigatorItemName`, handshake strings are `V 3.5.0` / `V.3.50.16`, and save record versions are unchanged. **Retarget 2026-10-25 (b18 delta re-audited):** pin moved to V3.3.0 b18. Every row the delta touches is re-audited: the three added packages (LockTarget, SingleSignData, SignDelete) and the four rewired bodies (PlayerInventory/PlayerEquipment blobs, ItemActionEffects SByte, SignDataResponse) plus equipment 13, `give`/`listitems` and generator refuel each carry a landed passing test; the six removed packages (InventoryData/Transaction, LockRequest/Response) are recorded as retired with their behaviour moved to the b18 carriers, and their prose is repointed. Scores stand because b18 changed no behaviour score downward: additions landed tested, removals are retirement, not regression.
 
 > **Related:** hub [STATUS.md](STATUS.md) · tasks [WORK_PLAN.md](WORK_PLAN.md) · phases [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) · overview [ARCHITECTURE.md](ARCHITECTURE.md) · sources [PROVENANCE.md](PROVENANCE.md) · index [INDEX.md](INDEX.md) · wire [wire/PACKAGES.md](wire/PACKAGES.md)
 
 **Date pin:** 2026-08-06
-**Game line:** stock client **V3.3.0 b18** (connected wire; see `src/version.zig`), EAC off, Navezgane, direct IP. Bundled AssignIds dump remains 3.1.0-era (GAP_ANALYSIS §1a).
-**Version pin:** supported wire is stock **V3.3.0 b18**; IL citations `asm.il:NNNN` refer to the V3.1.0 dump whose identity (size, line count, MD5) is recorded in [`../../7dtd-engine-research/il/README.md`](../../7dtd-engine-research/il/README.md). Mentions of V3.0.1 are provenance only; pre-2026-08-06 line numbers may drift by roughly 3500 lines in the NetPackage region.
+**Game line:** stock client **V3.5.0 b16** (connected wire; see `src/version.zig`), EAC off, Navezgane, direct IP. Bundled AssignIds dump remains 3.1.0-era (GAP_ANALYSIS §1a).
+**Version pin:** supported wire is stock **V3.5.0 b16**; IL citations `asm.il:NNNN` refer to the V3.1.0 dump whose identity (size, line count, MD5) is recorded in [`../../7dtd-engine-research/il/README.md`](../../7dtd-engine-research/il/README.md). Mentions of V3.0.1 are provenance only; pre-2026-08-06 line numbers may drift by roughly 3500 lines in the NetPackage region.
 **IL reference:** `$HOME/.cache/zdtd-scratch/asm.il` (2026-08-05 dump). Line
 numbers in this document refer to **that** dump. Older ranges quoted in
 [GAP_ANALYSIS.md](GAP_ANALYSIS.md) drift by roughly 3500 lines in the
@@ -46,7 +46,7 @@ MISSING_FEATURES.md. [WORK_PLAN.md](WORK_PLAN.md) owns the tasks and
 
 ### What a player can do today
 
-Join a zdtd server over direct IP with an unmodified V3.3.0 b18 client and reach
+Join a zdtd server over direct IP with an unmodified V3.5.0 b16 client and reach
 Playing with zero NullReferenceExceptions (live gate 23/23 on a fresh world).
 Walk real Navezgane terrain built from the shipped DTM heightmap and the shipped
 biome layer stacks. Enter POIs stamped from the real `.tts` prefab files, with
@@ -72,7 +72,7 @@ are unloaded instead of standing frozen in your world forever.
 0 MISSING); the bullets below that contradict it are historical.*
 
 **Nobody can find the server.** There is no Steam or EOS registration and no LAN
-discovery, so a typed IP is the only route in, and the advertised version is stock form `V.3.30.18` (`version.zig`). **2026-10-05**:
+discovery, so a typed IP is the only route in, and the advertised version is stock form `V.3.50.16` (`version.zig`). **2026-10-05**:
 the malformed `"V 3.1.0"` note was stale.
 
 **Traders spawn from the world.** `spawnPoiTraders` places each prefab that
@@ -198,7 +198,7 @@ The live task list is [WORK_PLAN.md](WORK_PLAN.md).
 
 ### V3.2.0 (2026-08-28)
 
-Wire pinned to **V3.3.0 b18** (research `docs/releases/changelog-3.3.0.md`): the packed
+Wire pinned to **V3.5.0 b16** (research `docs/releases/changelog-3.5.0.md`; the packed-delivery baseline below is V3.3.0): the packed
 `DamageEntity` flags + `KillXPScale` parse (breaking), the POI metadata
 Request/Response packages replacing `POIAround`, the `ConfirmSpawnEntity`
 builder + the `EntityCreationData` requestedBy/requestKey tail note,
@@ -5287,37 +5287,27 @@ a finer server encoding.
 
 ## 12. Net and ops
 
-**Headline.** A player joins over direct IP with the 191-name package map,
+**Headline.** A player joins over direct IP with the 190-name package map,
 the block and item id mappings, and chunk persistence. **2026-10-05**: the
 "drops the mapping, ignores 32 packages, persists nothing" note was the
 pre-fix audit. Still open: no Steam or EOS server-browser registration.
 
 **49 WORKS · 0 PARTIAL · 0 MISSING**
 
-- **PackageIds name table (191 stock names, exact set)** `WORKS`
-  `default_mappings` holds 191 entries: every class transitively extending
-  NetPackage in asm.il, less the abstract ones (`NetPackageEntityTargeted`,
+- **PackageIds name table (190 stock names, exact set)** `WORKS`
+  `default_mappings` holds 190 entries in the V3.5.0 b16 stock registration
+  order (ids 0..189; measured V3.4.0 b10 table, unchanged in V3.5.0):
+  `NetPackageDroneRecoveryRequest`/`Response` at 45/46 and every later id +2
+  over V3.3.0 b18. The set is every class transitively extending NetPackage in
+  asm.il, less the abstract ones (`NetPackageEntityTargeted`,
   `DynamicMeshServerData`), since `FindTypesImplementingBase` defaults
   `_allowAbstract=false`. Set difference is empty in both directions, including
-  nested types registered by short name.
-  **Count corrected 2026-09-04.** This row said "exactly the 189" while the
-  file holds 191, citing V3.1.0 b14 against a V3.2.0 b9 pin. 189 is the live
-  map count captured for V3.0.1 and re-captured for V3.1.0 (RE `protocol.md`
-  §4: `map count: 0xBD = 189`); V3.2.0 b9 was never re-captured live and its
-  census is 195 wire types (RE `inventories/netpackages.md`), so 191 sitting
-  between the two is what a pin between those captures should look like. The
-  b10 retarget does not move this: RE `changelog-3.2.0.md` §8 records the
-  NetPackage census unchanged at 195 across b9 → b10.
-  Re-verified against the RE type table 2026-09-04: no stock wire package is
-  absent from our map, and no name we register is absent from the RE docs. The
-  only stock-table names we do not register are helpers and abstract bases
-  (`NetPackageDirection` [enum], `Entry`, `Info`, `Logger`, `Measure`,
-  `Metrics`, `EntityTargeted`), none of them a wire package. The client uses
-  the server-advertised ids (RE `protocol.md` §4, "Client must use
-  server-advertised ids"), so the count itself is ours to choose; what has to
-  hold is that every name a stock client sends or expects is present, which is
-  what the set difference checks.
-  *Anchors:* `src/wire/packages.zig:68-256`, `asm.il:805117-805140`,
+  nested types registered by short name; the earlier 191-name row was the
+  V3.1.0/V3.2.0 era, b18 was 188 (six removed, three added), and V3.4.0 added
+  the two drone recovery packages to reach 190. The client uses the
+  server-advertised ids (RE `protocol.md` §4), so every name a stock client
+  sends or expects must be present, which is what the set difference checks.
+  *Anchors:* `src/wire/stock_ids.zig:63-254`, `asm.il:805117-805140`,
   `asm.il:805088-805100`, `asm.il:2133289-2133345`
 
 - **PackageIds id 0 reserved for NetPackagePackageIds** `WORKS`
@@ -5329,7 +5319,7 @@ pre-fix audit. Still open: no Steam or EOS server-browser registration.
 - **NetPackagePackageIds body encoding** `WORKS`
   Stock read order is VersionInformation.Read, i32 count, count strings, bool
   serverUseEAC, bool hasHostUserAndToken, then host id plus token. zdtd writes
-  exactly that with hasHost=false, and its VersionInfo (1,3,10,14) matches the
+  exactly that with hasHost=false, and its VersionInfo (1,3,50,16) matches the
   Constants literals.
   *Anchors:* `src/wire/packages.zig:270-292`, `asm.il:828487-828545`,
   `asm.il:1865686-1865690`
@@ -6323,7 +6313,7 @@ but not at client parity, **MISSING** not implemented, **OUT** explicit non-goal
 | Item | Status | Notes |
 |---|---|---|
 | Challenge `0xCA` + Guid16 echo | HAVE | |
-| `NetPackagePackageIds` map | HAVE | **negotiated** 191-name list (full stock wire set; see the PackageIds row in §12) |
+| `NetPackagePackageIds` map | HAVE | **negotiated** 190-name list in stock registration order (full stock wire set; see the PackageIds row in §12) |
 | `NetPackagePlayerLogin` parse | WORKS (2026-08-26 re-audit: the parser walks the full stock body - name + both PlatformUserIdentifierAbs + both auth tokens (skipped) + version + compatibilityVersion + discord id, asm.il 832140; the auth-token skip is the documented EAC-off direct-join model - no platform authorizer chain, same as the Platform auth row) |
 | `PlayerLoginAnswer` | HAVE | simple ok/fail string |
 | `PlayerId` | WORKS (2026-08-26 re-audit: body matches stock write IL=21 exactly - id:i32, teamNumber:i16, full PlayerDataFile.WriteNetwork (quests, unlocked recipes, toolbelt, bag, gameStageBornAtWorldTime sentinel), chunkViewDim:i32; the production join sends the full PDF via buildPlayerIdBodyInvLoaded) |
