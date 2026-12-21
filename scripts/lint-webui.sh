@@ -247,7 +247,7 @@ PY
 # 4. Freshness: regenerate into a temp copy of the pages and diff.
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-cp -r "$root/src/server/webui" "$tmp/pages"
+cp -R "$root/src/server/webui" "$tmp/pages"
 bash "$root/scripts/build-webui-ts.sh" --dest "$tmp/pages" >/dev/null
 if ! diff -rq "$root/src/server/webui" "$tmp/pages" >/dev/null; then
   echo "zdtd: lint-webui: committed webui pages are stale (a .ts source changed without regeneration). Run: make webui-ts" >&2

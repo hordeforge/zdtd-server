@@ -41,7 +41,7 @@ if [[ -z "$help_out" ]]; then
   echo "smoke-release: --help produced no output" >&2
   exit 1
 fi
-if ! printf '%s\n' "$help_out" | grep -q '^Usage: zdtd'; then
+if ! grep -q '^Usage: zdtd' <<< "$help_out"; then
   echo "smoke-release: --help missing 'Usage: zdtd' header" >&2
   exit 1
 fi
@@ -51,7 +51,8 @@ fi
 if command -v file >/dev/null 2>&1; then
   # ", stripped" (never bare "stripped"): file reports unstripped binaries
   # as ", not stripped", which a bare 'stripped' grep would also match.
-  if ! file "$bin" | grep -q ', stripped'; then
+  file_out="$(file "$bin")"
+  if ! grep -q ', stripped' <<< "$file_out"; then
     echo "smoke-release: $bin is not stripped" >&2
     exit 1
   fi
@@ -60,7 +61,8 @@ else
     echo "smoke-release: need file or readelf to verify stripped binary" >&2
     exit 127
   }
-  if readelf -S "$bin" | grep -q '[[:space:]]\.debug_'; then
+  sections="$(readelf -S "$bin")"
+  if grep -q '[[:space:]]\.debug_' <<< "$sections"; then
     echo "smoke-release: $bin contains debug sections" >&2
     exit 1
   fi

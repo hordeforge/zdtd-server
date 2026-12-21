@@ -54,7 +54,7 @@ run_loadgen() {
 # that port and the LiteNet socket on port+2, so either protocol counts.
 wait_port() {
   for _ in $(seq 1 90); do
-    if ss -lunt 2>/dev/null | grep -q ":$port "; then return 0; fi
+    if grep -q ":$port " <<< "$(ss -lunt 2>/dev/null)"; then return 0; fi
     sleep 2
   done
   echo "port $port never listened" >&2

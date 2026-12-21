@@ -35,8 +35,8 @@ esac
 
 rm -rf "$SCRATCH"
 mkdir -p "$SCRATCH/world" "$SCRATCH/game" "$SCRATCH/game/Mods"
-cp -r "$ROOT/assets/fixtures/gamedir_minimal/." "$SCRATCH/game/"
-cp -r "$ROOT/assets/fixtures/modlet_minimal" "$SCRATCH/game/Mods/"
+cp -R "$ROOT/assets/fixtures/gamedir_minimal/." "$SCRATCH/game/"
+cp -R "$ROOT/assets/fixtures/modlet_minimal" "$SCRATCH/game/Mods/"
 
 cd "$ROOT"
 "$ZIG" build
