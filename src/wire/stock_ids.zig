@@ -54,9 +54,9 @@ pub const PackageName = enum {
 };
 
 /// Stock V3.5.0 b16 registration order: index = id 0..189 (190 names). Source:
-/// the measured V3.4.0 b10 table
-/// (`../7dtd-engine-research/workspace/outputs/wire/netpackage-ids-v3.4.0.json`);
-/// the V3.5.0 registration walk and metadata order are byte-identical
+/// the measured V3.5.0 b16 table
+/// (`../7dtd-engine-research/workspace/outputs/wire/netpackage-ids-v3.5.0.json`);
+/// it is identical to the measured V3.4.0 b10 table and to the IL probe
 /// (changelog-3.5.0 §3, findings-35-wire §1). V3.4.0 added
 /// NetPackageDroneRecoveryRequest/Response at 45/46, shifting every later id
 /// +2 above V3.3.0 b18. The client adopts this advertised name->id map.

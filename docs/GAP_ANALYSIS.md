@@ -5296,7 +5296,7 @@ pre-fix audit. Still open: no Steam or EOS server-browser registration.
 
 - **PackageIds name table (190 stock names, exact set)** `WORKS`
   `default_mappings` holds 190 entries in the V3.5.0 b16 stock registration
-  order (ids 0..189; measured V3.4.0 b10 table, unchanged in V3.5.0):
+  order (ids 0..189; measured V3.5.0 b16 table, identical to V3.4.0):
   `NetPackageDroneRecoveryRequest`/`Response` at 45/46 and every later id +2
   over V3.3.0 b18. The set is every class transitively extending NetPackage in
   asm.il, less the abstract ones (`NetPackageEntityTargeted`,
