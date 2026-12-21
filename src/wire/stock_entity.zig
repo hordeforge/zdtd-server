@@ -366,6 +366,45 @@ pub fn writePlayerProfile(w: *binary.Writer, p: PlayerProfile) !void {
     try w.writeString(p.eye_color);
 }
 
+/// The head of a NetPackageEntitySpawn body: `NetPackageEntityTargeted`'s entityId, then
+/// EntityCreationData.write's fileVersion | entityClass | entityId | lifetime | position. The
+/// class-specific tail behind it is not read: the head is what a client needs to create the
+/// remote body and to know where it stands (RE protocol-packages.md EntitySpawn).
+pub const SpawnHead = struct {
+    entity_id: i32,
+    file_version: u8,
+    entity_class: i32,
+    creation_id: i32,
+    x: f32,
+    y: f32,
+    z: f32,
+    wire_head_len: usize,
+};
+
+/// Read the head documented above; the offsets are EntityCreationData.write's order and the
+/// NetPackageEntitySpawn caller reads them before the class-specific tail.
+pub fn parseEntitySpawnHead(body: []const u8) binary.ReadError!SpawnHead {
+    var r: binary.Reader = .{ .data = body };
+    const entity_id = try r.readI32();
+    const file_version = try r.readByte();
+    const entity_class = try r.readI32();
+    const creation_id = try r.readI32();
+    _ = try r.readF32(); // lifetime
+    const x = try r.readF32();
+    const y = try r.readF32();
+    const z = try r.readF32();
+    return .{
+        .entity_id = entity_id,
+        .file_version = file_version,
+        .entity_class = entity_class,
+        .creation_id = creation_id,
+        .x = x,
+        .y = y,
+        .z = z,
+        .wire_head_len = r.pos,
+    };
+}
+
 /// Body of NetPackageEntitySpawn after channel pkgId:
 /// entityId (EntityTargeted) + EntityCreationData.write(networkWrite=true).
 pub fn buildEntitySpawnStock(buf: []u8, opts: SpawnOpts) ![]u8 {
@@ -642,4 +681,25 @@ pub fn buildWorldSpawnPointsBody(buf: []u8, points: []const SpawnPointEntry) ![]
         try w.writeI32(p.active_in_game_mode);
     }
     return w.written();
+}
+
+test "an entity spawn's head carries its id, class and position" {
+    var buf: [512]u8 = undefined;
+    const body = try buildEntitySpawnStock(&buf, .{
+        .entity_id = 122,
+        .x = 259.9,
+        .y = 65.0,
+        .z = 203.2,
+    });
+    const head = try parseEntitySpawnHead(body);
+    try std.testing.expectEqual(@as(i32, 122), head.entity_id);
+    try std.testing.expectEqual(@as(u8, 36), head.file_version);
+    try std.testing.expectEqual(@as(i32, class_zombie_default), head.entity_class);
+    try std.testing.expectEqual(@as(i32, 122), head.creation_id);
+    try std.testing.expectEqual(@as(f32, 259.9), head.x);
+    try std.testing.expectEqual(@as(f32, 65.0), head.y);
+    try std.testing.expectEqual(@as(f32, 203.2), head.z);
+    try std.testing.expectEqual(@as(usize, 29), head.wire_head_len);
+
+    try std.testing.expectError(error.EndOfStream, parseEntitySpawnHead(body[0..10]));
 }

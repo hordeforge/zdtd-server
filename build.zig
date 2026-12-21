@@ -88,11 +88,16 @@ pub fn build(b: *std.Build) void {
     // Embeddable static library: the versioned C ABI over the ECS simulation.
     // It imports ecs (which may import util only), so unlike the server root it
     // needs no zwasm or build_options wiring.
+    //
+    // Position-independent, because the host that embeds it links it into a shared
+    // object: Unreal's modules are .so files, and an archive built without PIC fails
+    // there with "relocation R_X86_64_32S cannot be used ... recompile with -fPIC".
     const abi_mod = b.createModule(.{
         .root_source_file = b.path("src/abi.zig"),
         .target = target,
         .optimize = optimize,
         .strip = strip,
+        .pic = true,
     });
     const abi_lib = b.addLibrary(.{
         .name = "zdtd",
@@ -100,6 +105,10 @@ pub fn build(b: *std.Build) void {
         .linkage = .static,
         .use_llvm = true,
     });
+    // Zig's own runtime (compiler_rt) carries `__zig_probe_stack`, which the generated
+    // code calls. A Zig executable links it implicitly; an archive handed to clang does
+    // not, so the symbol must travel inside the archive.
+    abi_lib.bundle_compiler_rt = true;
     b.installArtifact(abi_lib);
     b.installFile("include/zdtd.h", "include/zdtd.h");
 

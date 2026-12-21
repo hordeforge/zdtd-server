@@ -92,6 +92,23 @@ pub fn buildPlayerIdBodyWithOpts(
     return w.written();
 }
 
+/// The head of a NetPackagePlayerId body: the player's entity id and team, which are the
+/// first two fields of NetPackagePlayerId's write order (RE write IL=21, the same order
+/// buildPlayerIdBodyWithOpts writes). The player-data blob behind them is not read.
+pub const PlayerIdHead = struct {
+    entity_id: i32,
+    team: i16,
+};
+
+/// Read the head documented above; the offsets are NetPackagePlayerId's write order and the
+/// player-data blob behind them is not read.
+pub fn parsePlayerIdHead(body: []const u8) binary.ReadError!PlayerIdHead {
+    var r: binary.Reader = .{ .data = body };
+    const entity_id = try r.readI32();
+    const team = try r.readI16();
+    return .{ .entity_id = entity_id, .team = team };
+}
+
 /// NetPackagePlayerId (RE write IL=21; field order in buildPlayerIdBodyWithOpts).
 /// Like buildPlayerIdBodyInv; b_loaded=false for death-respawn re-bundle (avoids
 /// GameManager.PlayerId CreateEntity+ToPlayer on an already-spawned local player).
@@ -466,4 +483,13 @@ test "RespawnType ordinals match the dump" {
     try std.testing.expectEqual(@as(i32, 4), @intFromEnum(RespawnType.enter_multiplayer));
     try std.testing.expectEqual(@as(i32, 5), @intFromEnum(RespawnType.join_multiplayer));
     try std.testing.expectEqual(@as(i32, 6), @intFromEnum(RespawnType.unknown));
+}
+
+test "a player id's head carries the entity and team" {
+    var buf: [64 * 1024]u8 = undefined;
+    const body = try buildPlayerIdBody(&buf, 120, 1, 7, 256, 64, 256);
+    const head = try parsePlayerIdHead(body);
+    try std.testing.expectEqual(@as(i32, 120), head.entity_id);
+    try std.testing.expectEqual(@as(i16, 1), head.team);
+    try std.testing.expectError(error.EndOfStream, parsePlayerIdHead(body[0..4]));
 }

@@ -24,10 +24,11 @@ Every C2S package reaches the subsystem through one chain: phase gate, then `c2s
 `.playing` never reaches a handler.
 
 `NetPackageEntityPosAndRot` is absolute; its parser rejects a body under 30 bytes and
-reads rotation only to skip it (`src/wire/stock_motion.zig:97-117`):
+reports the euler branch's `rotation.y` as `yaw` (zero for a quaternion body), which an
+embedding reads when it needs a body's facing (`src/wire/stock_motion.zig:97-121`):
 
 ```zig
-pub fn parsePosAndRotBody(body: []const u8) !struct { entity_id: i32, x: f32, y: f32, z: f32, on_ground: bool, wire_len: usize } {
+pub fn parsePosAndRotBody(body: []const u8) !struct { entity_id: i32, x: f32, y: f32, z: f32, yaw: f32, on_ground: bool, wire_len: usize } {
 ```
 
 The handler keeps the yaw already in the sim column rather than the parsed rotation,
