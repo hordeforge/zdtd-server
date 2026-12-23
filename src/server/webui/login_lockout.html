@@ -25,6 +25,6 @@
 //! the compiled JS keeps the reference so the substituted seconds reach the
 //! browser. Compiled by scripts/build-webui-ts.sh and injected into
 //! login_lockout.html.
-var t=document.querySelector("#login-err");if(t===null)throw Error("webui: missing element #login-err");var o=document.querySelector("#retry-seconds");if(o===null)throw Error("webui: missing element #retry-seconds");var r=document.querySelector("#retry-live");if(r===null)throw Error("webui: missing element #retry-live");var i=r;t.focus();var e=__ZDTD_RETRY_S__,s=1000,c=120,l=90,_=60,N=30,T=15,a=10,m=5,u=new Set([c,l,_,N,T,a,m]);function E(n){i.textContent=n===1?"Try again in 1 second.":`Try again in ${n} seconds.`}var A=setInterval(()=>{if(e-=1,o.textContent=String(e),u.has(e))E(e);if(e<=0)clearInterval(A),globalThis.location.replace("/login")},s);})();
+var t=document.querySelector("#login-err");if(t===null)throw Error("webui: missing element #login-err");var o=document.querySelector("#retry-seconds");if(o===null)throw Error("webui: missing element #retry-seconds");var r=document.querySelector("#retry-live");if(r===null)throw Error("webui: missing element #retry-live");var i=r;t.focus();var e=__ZDTD_RETRY_S__,s=1e3,c=120,l=90,_=60,N=30,T=15,a=10,m=5,u=new Set([c,l,_,N,T,a,m]);function E(n){i.textContent=n===1?"Try again in 1 second.":`Try again in ${n} seconds.`}var A=setInterval(()=>{if(e-=1,o.textContent=String(e),u.has(e))E(e);if(e<=0)clearInterval(A),globalThis.location.replace("/login")},s);})();
 /* /zdtd-ts:lockout */
 </script></body></html>

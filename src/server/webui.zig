@@ -1978,7 +1978,7 @@ test "renderLoginLockout substitutes the real remaining seconds" {
     // Visible countdown is not a live region; #retry-live announces milestones.
     try std.testing.expect(std.mem.find(u8, out, "id=\"retry-seconds\"") != null);
     try std.testing.expect(std.mem.find(u8, out, ">7</span>") != null);
-    try std.testing.expect(std.mem.find(u8, out, "var e=7,s=1000") != null);
+    try std.testing.expect(std.mem.find(u8, out, "var e=7,s=1e3") != null);
 }
 
 test "lockoutRemainingS counts down and clamps at zero" {
