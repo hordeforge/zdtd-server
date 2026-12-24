@@ -303,7 +303,7 @@ curl -sS -H 'Authorization: Bearer change-me' http://127.0.0.1:8080/api/apm.json
 
 ```text
 src/server/webui.zig                  # listener, router, auth, snapshot, cmd queue, fragments
-src/server/webui/ts/*.tsx             # page TSX authored as TypeScript (strict; tsc-pinned)
+src/server/webui/ts/*.tsx             # page TSX authored as TypeScript (strict)
 src/server/webui/ts/chart.ts          # the tick chart canvas painter
 src/server/webui/ts/lib/utils.ts      # cn() (clsx + tailwind-merge)
 src/server/webui/ts/components/ui/    # the shadcn primitives (vendored, restyled)
@@ -413,8 +413,8 @@ class-shaped tokens anywhere in a file, so a compiled `.transition-colors{...}`
 rule inside a committed page would regenerate its own utility forever and keep
 a rule alive after its source stopped using it.
 
-`scripts/lint-webui.sh` (part of `make lint`) type-checks with `tsc --noEmit`,
-lints the sources with oxlint (`.oxlintrc.jsonc`: anti-slop plus the
+`scripts/lint-webui.sh` (part of `make lint`) type-checks with `bun check`,
+lints the sources with `bun lint` (`.oxlintrc.jsonc`: anti-slop plus the
 `@shadcn/lint` rules including `no-restyle`, `--deny-warnings`), checks the
 token contract and the page markers, and fails when the committed pages are
 stale (`make webui-ts` regenerates them). vnu (Nu HTML Checker) checks the
@@ -449,7 +449,7 @@ Precedence: CLI > env > defaults.
 | Unit | cmd queue bounds; snapshot copy; HTML escape; auth HMAC |
 | Unit | parse same strings as admin.zig |
 | Integration | start Game with webui port on 127.0.0.1; HTTP GET status; POST give |
-| Lint | Page TSX (in `src/server/webui/ts/`, primitives in `ts/components/ui/`) is type-checked (tsc) and linted by oxlint (`scripts/lint-webui.sh`, wired into `make lint`) with the anti-slop rule set plus the `@shadcn/lint` rules in `.oxlintrc.jsonc`, `no-restyle` included; a freshness gate fails when the committed pages were not regenerated (`make webui-ts`) |
+| Lint | Page TSX (in `src/server/webui/ts/`, primitives in `ts/components/ui/`) is type-checked with `bun check` and linted with `bun lint` (`scripts/lint-webui.sh`, wired into `make lint`) with the anti-slop rule set plus the `@shadcn/lint` rules in `.oxlintrc.jsonc`, `no-restyle` included; a freshness gate fails when the committed pages were not regenerated (`make webui-ts`) |
 | Lint | All repo HTML + embedded CSS is checked by vnu (`scripts/lint-html.sh`, `vnu-filter.txt`, wired into `make lint`); the deliberate `hx-*` poller attributes are filtered there |
 | Manual | browser checklist in docs |
 | Load | webui poll must not move tick_overruns under loadgen |

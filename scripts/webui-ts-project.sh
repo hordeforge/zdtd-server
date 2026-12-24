@@ -15,10 +15,10 @@
 #     webui.css             theme entry importing tailwindcss (copied from src)
 #     node_modules/         pinned preact + tailwind (bun add; cached after first run)
 #
-# The copies exist so tsc, oxlint's type-aware pass (tsgolint) and `bun build`
+# The copies exist so `bun check`, `bun lint` and `bun build`
 # all resolve `preact` and `@/...` from one place without adding node_modules to
-# the tree, so oxlint's unlisted-external-imports rule sees every dep declared,
-# and so oxlint's shadcn component discovery finds components.json beside the
+# the tree, so the unlisted-external-imports rule sees every dep declared,
+# and so the shadcn component discovery finds components.json beside the
 # sources it lints.
 #
 # Usage (sourced):  . scripts/webui-ts-project.sh; webui_ts_prepare
@@ -46,7 +46,7 @@ webui_ts_prepare() {
   rm -f "${project:?}"/*.ts "${project:?}"/*.tsx "${project:?}"/*.css "${project:?}"/*.html "${project:?}"/*.json
   rm -rf "${project:?}/lib" "${project:?}/components"
   # Declare the pins in package.json: `bun add` is skipped when the install is
-  # already satisfied, and the declaration is what oxlint reads.
+  # already satisfied, and the declaration is what bun lint reads.
   printf '{"type":"module","dependencies":{"preact":"%s","clsx":"%s","tailwind-merge":"%s","class-variance-authority":"%s","tailwindcss":"%s","@tailwindcss/cli":"%s"}}\n' \
     "$version" "$webui_ts_clsx_version" "$webui_ts_tailwind_merge_version" \
     "$webui_ts_cva_version" "$webui_ts_tailwind_version" "$webui_ts_tailwind_version" > "$project/package.json"
@@ -62,7 +62,7 @@ webui_ts_prepare() {
   # Stage the pages too: the Tailwind CLI scans every non-ignored file beside
   # the entry, so utilities written in the static shell/login markup are
   # generated even though the markup itself is authored in src/server/webui/.
-  # Harmless to tsc (files list), oxlint (explicit .ts/.tsx args), bun build.
+  # Harmless to bun check (files list), bun lint (explicit .ts/.tsx args), bun build.
   #
   # The generated regions are blanked on the staged copies. The Tailwind
   # scanner reads class-shaped tokens anywhere in a file, so a compiled

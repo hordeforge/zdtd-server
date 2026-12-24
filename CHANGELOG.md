@@ -25,6 +25,10 @@ and compatibility rules in [docs/RELEASES.md](docs/RELEASES.md).
 
 ### Changed
 
+- `make lint-webui` type-checks and lints the web UI with Bun's own `bun check`
+  and `bun lint` instead of downloaded TypeScript, oxlint and oxlint-tsgolint.
+  The jsdoc rules, which Bun lacks, run through `eslint-plugin-jsdoc`.
+- The ruff version is pinned once, in `ruff.toml`, and moves to 0.17.8.
 - Development builds identify as `0.14.0-dev.1`, keeping the immutable `v0.13.0` release identity exclusive to its tagged commit.
 - **Chunk saves write fewer chunks per tick.** The periodic save encodes and
   writes at most 16 dirty chunks per tick instead of 32. With four loadgen
