@@ -79,7 +79,7 @@ script does what. `scripts/build-webui-ts.sh` no longer runs `tsc`; it stages
 the cached project (`scripts/webui-ts-project.sh`), compiles one Tailwind
 bundle per page entry, runs `bun build --format=iife` per page entry and
 splices both into the committed pages. The type pass is `tsc --noEmit` in
-`scripts/lint-webui.sh`, in the same staged project, so a type error fails
+`scripts/lint-webui.sh` (`bun check` since 2026-12-24), in the same staged project, so a type error fails
 lint without a rebuild. Both scripts share the staging helper and its pinned
 package versions, so the pinned-preact fact in decision 3 is unchanged.
 

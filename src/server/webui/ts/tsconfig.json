@@ -3,9 +3,7 @@
     "target": "es2022",
     // ESNext + bundler resolution: shell.tsx imports `preact` and the build
     // bundles it (ADR 0040); login.ts/lockout.ts stay import-free classic page
-    // scripts and bundle to a tiny IIFE. oxlint's type-aware loader (tsgolint,
-    // see lint-webui.sh) rejects module "none", which is the other reason for
-    // the non-classic module setting.
+    // scripts and bundle to a tiny IIFE.
     "module": "esnext",
     "moduleResolution": "bundler",
     "jsx": "react-jsx",
@@ -13,7 +11,7 @@
     "lib": ["es2022", "dom", "dom.iterable"],
     "strict": true,
     // Strict beyond `strict`: every flag below was verified against the tree
-    // (tsc 5.9.3, 2026-08-23) and passes clean. Diagnostics only: none of them
+    // (2026-08-23) and passes clean. Diagnostics only: none of them
     // changes emit.
     // noUncheckedIndexedAccess / noPropertyAccessFromIndexSignature were tried
     // and do NOT pass yet (apm sample and dataset indexing); enable once the
@@ -27,10 +25,10 @@
     "noEmitOnError": true,
     "types": [],
     // shadcn's alias contract (components.json): `@/...` is this directory, so
-    // the primitives and cn() import the way the registry sources do. tsc and
-    // bun build both read these paths; oxlint resolves the component alias from
+    // the primitives and cn() import the way the registry sources do. bun check
+    // and bun build both read these paths; bun lint resolves the component alias from
     // the staged copy of this file beside the sources it lints. No baseUrl:
-    // paths are relative to this file, and tsgolint rejects the option.
+    // paths are relative to this file, and bun check rejects the option.
     "paths": {
       "@/*": ["./*"]
     }

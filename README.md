@@ -117,7 +117,7 @@ One pinned dependency: the Wasm plugin runtime `zwasm` v2.5.0 (`build.zig.zon`,
 URL + hash). `zig build` fetches it into Zig's global cache on first use, so a
 clean checkout needs network for that fetch; later server builds are offline and
 the hash pins the exact content. The full lint gate separately downloads pinned
-TypeScript, oxlint/plugins, vnu, and anti-slop sources on a cold cache
+lint plugins, vnu, and anti-slop sources on a cold cache
 (`scripts/lint-webui.sh`, `scripts/lint-html.sh`). Override the compiler with
 `make ZIG=/path/to/zig` if needed. The optional `-Dtracy` profiling build links an
 operator-supplied Tracy checkout (`-Dtracy-src=PATH`); it is opt-in, never

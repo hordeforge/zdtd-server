@@ -1,14 +1,14 @@
 {
-  // oxlint config for the webui TypeScript sources (src/server/webui/ts,
+  // bun lint config for the webui TypeScript sources (src/server/webui/ts,
   // scripts/lint-webui.sh, `make lint`). Warnings fail too (--deny-warnings).
   //
   // Three rule sources, each taken whole:
   //   * @rikalabs/oxlint-standards `strict` + `strict-web` (the pages are
-  //     Preact JSX): every oxlint category at error (correctness, suspicious,
+  //     Preact JSX): every category at error (correctness, suspicious,
   //     pedantic, perf, style, restriction, nursery) plus the @rikalabs/*
   //     plugin rules. lint-webui.sh flattens the chain into
   //     strict-resolved.json beside this file, dropping only the builtin
-  //     rules the pinned oxlint does not implement (it names them on stderr).
+  //     rules bun lint does not have (it names them on stderr).
   //   * dmmulroy/anti-slop: every generic rule (the Effect group needs Effect,
   //     which these pages do not use). Vendored source at a pinned SHA.
   //   * @shadcn/lint: every rule, against the contract in components.json and
@@ -22,7 +22,8 @@
   "env": { "browser": true, "es2024": true },
   "jsPlugins": [
     "@rikalabs/oxlint-standards/plugin",
-    { "name": "anti-slop", "specifier": "./anti-slop-src/index.js" },
+    { "name": "anti-slop", "specifier": "./anti-slop-src/index.ts" },
+    { "name": "jsdoc-js", "specifier": "eslint-plugin-jsdoc" },
     "@shadcn/lint"
   ],
   "settings": {
@@ -90,6 +91,27 @@
     "anti-slop/require-readable-spacing": "error",
     "anti-slop/require-safety-comment-for-type-assertion": "error",
 
+    // ---- jsdoc: bun lint has no jsdoc rules, so the ones the strict preset
+    //      turns on run through eslint-plugin-jsdoc ----
+    "jsdoc-js/check-access": "error",
+    "jsdoc-js/check-property-names": "error",
+    "jsdoc-js/check-tag-names": "error",
+    "jsdoc-js/empty-tags": "error",
+    "jsdoc-js/implements-on-classes": "error",
+    "jsdoc-js/no-blank-blocks": "error",
+    "jsdoc-js/require-param-description": "error",
+    "jsdoc-js/require-param-name": "error",
+    "jsdoc-js/require-property": "error",
+    "jsdoc-js/require-property-description": "error",
+    "jsdoc-js/require-property-name": "error",
+    "jsdoc-js/require-property-type": "error",
+    "jsdoc-js/require-returns-description": "error",
+    "jsdoc-js/require-throws-description": "error",
+    "jsdoc-js/require-throws-type": "error",
+    "jsdoc-js/require-yields": "error",
+    "jsdoc-js/require-yields-description": "error",
+    "jsdoc-js/require-yields-type": "error",
+
     // ---- @shadcn/lint: every rule ----
     // Layout at a call site (placement, width, grid) is the page's business;
     // padding, color, shape and typography belong to the component.
@@ -108,6 +130,9 @@
     // ---- baseline rules that do not apply, each with its reason ----
     // The lockout page's server-injected global is the only dunder name.
     "no-underscore-dangle": ["error", { "allow": ["__ZDTD_RETRY_S__"] }],
+    // It does not follow the `@/` paths in tsconfig.json; bun check reports an
+    // import that does not resolve.
+    "import/no-unresolved": "off",
     // Vitest rules match any top-level call; there are no tests in ts/.
     "vitest/require-hook": "off",
     // Fast-refresh boundary rule; the pages are bundled once, no HMR.

@@ -2,7 +2,7 @@
 # Override toolchain: `make ZIG=/path/to/zig build`
 # Release binary: `make release` (ReleaseSafe + strip + sha256 sidecar).
 
-.PHONY: all help build test test-one fuzz run check check-clean-build lint lint-webui lint-html webui-ts fmt release-check release repro smoke smoke-release smoke-modlet smoke-backup-restore clean need-zig need-release-tools need-python3 need-oxlint need-java check-xml-audit docs-catalogs docs-provenance plugins
+.PHONY: all help build test test-one fuzz run check check-clean-build lint lint-webui lint-html webui-ts fmt release-check release repro smoke smoke-release smoke-modlet smoke-backup-restore clean need-zig need-release-tools need-python3 need-bun need-java check-xml-audit docs-catalogs docs-provenance plugins
 
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
@@ -40,11 +40,11 @@ need-python3:
 	  exit 127; \
 	}
 
-# Webui JS gate: tsc type-check + oxlint over src/server/webui/ts, then page
-# freshness (scripts/lint-webui.sh). tsc/oxlint run through bunx (version pins:
-# scripts/lint-webui.sh, scripts/build-webui-ts.sh). Bun itself is pinned in
-# .bun-version (scripts/bun-pin.sh; same file CI installs).
-need-oxlint:
+# Webui JS gate: bun check + bun lint over src/server/webui/ts, then page
+# freshness (scripts/lint-webui.sh). The lint plugins are pinned in
+# scripts/lint-webui.sh, Bun itself in .bun-version (scripts/bun-pin.sh; same
+# file CI installs).
+need-bun:
 	@command -v bunx >/dev/null || { \
 	  echo "zdtd: missing required tool: bunx (install bun $(shell bash scripts/bun-pin.sh 2>/dev/null || echo 'see .bun-version'); for the webui TS/JS lint)" >&2; \
 	  exit 127; \
@@ -73,7 +73,7 @@ help:
 	@echo "  make clean                     zig-out, .zig-cache, .zig-cache-check, .zdtd_cfg_cache"
 	@echo "Toolchain: Zig from .zigversion; Bun from .bun-version; override with make ZIG=..."
 
-lint-webui: need-oxlint need-python3
+lint-webui: need-bun need-python3
 	bash scripts/lint-webui.sh
 
 # Rebuild every committed plugin .wasm from its source (mods/BUILDING.md).
@@ -81,9 +81,9 @@ lint-webui: need-oxlint need-python3
 plugins: need-zig
 	bash scripts/build-plugins.sh
 
-# Regenerate the committed webui pages from the TS sources (tsc + marker
+# Regenerate the committed webui pages from the TS sources (bun build + marker
 # splice); `make lint` fails when the committed pages are stale.
-webui-ts: need-oxlint need-python3
+webui-ts: need-bun need-python3
 	bash scripts/build-webui-ts.sh
 
 # vnu (Nu HTML Checker) over all repo HTML + embedded CSS (version pin: scripts/lint-html.sh).
@@ -93,7 +93,7 @@ need-java:
 	  exit 127; \
 	}
 
-lint-html: need-oxlint need-java
+lint-html: need-bun need-java
 	bash scripts/lint-html.sh
 
 # Regenerate the generated reference catalogs under docs/catalogs (config keys,
@@ -107,7 +107,7 @@ docs-catalogs: need-python3
 # scripts/build-doc-css.sh compiles docs/provenance.css and splices the bundle
 # in, so the page stays one self-contained file. Regenerate and commit the page
 # with the doc change; the freshness gate in `check` fails otherwise.
-docs-provenance: need-python3 need-oxlint
+docs-provenance: need-python3 need-bun
 	python3 scripts/gen_provenance.py
 	bash scripts/build-doc-css.sh
 
@@ -200,7 +200,7 @@ lint: need-zig need-python3 lint-webui lint-html
 	  exit 127; \
 	}
 	@command -v ruff >/dev/null || { \
-	  echo "zdtd: missing required tool: ruff; install with: uv tool install ruff==0.16.4 (the CI pin)" >&2; \
+	  echo "zdtd: missing required tool: ruff; install with: uv tool install ruff$$(sed -n 's/^required-version = \"\(.*\)\"/\1/p' ruff.toml)" >&2; \
 	  exit 127; \
 	}
 	for script in scripts/*.sh; do bash -n "$$script"; done

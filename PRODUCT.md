@@ -76,8 +76,8 @@ Confirmed (docs/WEBUI.md "Settled decisions (WU0-WU2)" and architecture):
 - Security: loopback default bind, shared-secret or cookie session, login
   lockout, CSRF protection on command POSTs.
 - Nothing to install to run it: the pages are embedded in the binary and
-  nothing is read from disk at runtime. Editing them needs bun + tsc, which the
-  lint gate pins (scripts/lint-webui.sh).
+  nothing is read from disk at runtime. Editing them needs Bun, pinned in
+  .bun-version.
 - All UI I/O stays out of the 50 ms tick (or command-queue only).
 
 Explicit non-goals (do not treat as gaps): stock Steam browser clone, in-game
